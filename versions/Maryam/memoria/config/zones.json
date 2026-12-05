@@ -1,0 +1,9 @@
+{
+  "_comment": "Rectangles in normalized coordinates [x1, y1, x2, y2] (0..1). Re-draw them with: python -m scripts.calibrate zones",
+  "zones": [
+    {"name": "desk",     "rect": [0.00, 0.55, 0.45, 1.00]},
+    {"name": "table",    "rect": [0.45, 0.55, 1.00, 1.00]},
+    {"name": "shelf",    "rect": [0.00, 0.00, 0.50, 0.55]},
+    {"name": "entrance", "rect": [0.50, 0.00, 1.00, 0.55]}
+  ]
+}

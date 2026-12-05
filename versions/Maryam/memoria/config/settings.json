@@ -1,0 +1,54 @@
+{
+  "camera": {
+    "source": 0,
+    "width": 1280,
+    "height": 720,
+    "process_fps": 8
+  },
+  "detector": {
+    "backend": "yolo-world",
+    "world_model": "yolov8s-worldv2.pt",
+    "coco_model": "yolov8n.pt",
+    "confidence": 0.25,
+    "tracker": "bytetrack.yaml",
+    "objects": ["glasses", "keys", "wallet", "cell phone", "remote control", "hearing aid", "cup", "book"],
+    "coco_fallback_objects": ["cell phone", "remote", "cup", "book", "bottle", "handbag", "backpack", "scissors"],
+    "aliases": {
+      "cell phone": "phone",
+      "remote control": "remote",
+      "eyeglasses": "glasses",
+      "sunglasses": "glasses",
+      "key": "keys"
+    }
+  },
+  "object_memory": {
+    "zone_confirm_frames": 4,
+    "visible_timeout_s": 3.0,
+    "lost_timeout_s": 20.0,
+    "state_write_interval_s": 2.0,
+    "save_snapshots": true
+  },
+  "pillbox": {
+    "enabled": true,
+    "change_threshold": 22.0,
+    "open_confirm_frames": 4,
+    "close_confirm_frames": 6,
+    "occlusion_ratio": 0.6
+  },
+  "medication": {
+    "default_window_min": 60,
+    "reminder_grace_min": 15
+  },
+  "server": {
+    "host": "127.0.0.1",
+    "port": 8000
+  },
+  "paths": {
+    "db": "data/memora.db",
+    "snapshots": "data/snapshots",
+    "zones": "config/zones.json",
+    "pillbox": "config/pillbox.json",
+    "schedule": "config/schedule.json",
+    "pillbox_reference": "data/pillbox_reference.png"
+  }
+}

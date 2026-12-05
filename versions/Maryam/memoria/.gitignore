@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+
+# model weights (downloaded automatically on first run)
+models/
+weights/
+*.pt
+
+# local, private data: observations, snapshots, pillbox reference image
+data/

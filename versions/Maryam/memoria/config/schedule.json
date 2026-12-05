@@ -1,0 +1,7 @@
+{
+  "_comment": "Caregiver-configured schedule. MEMORA only compares observed pillbox activity against it; it never recommends doses or changes. 'days' uses mon..sun; omit for every day. 'compartment' must match a name in pillbox.json.",
+  "doses": [
+    {"id": "morning", "label": "Morning medication", "time": "08:00", "compartment": "AM", "window_min": 60},
+    {"id": "evening", "label": "Evening medication", "time": "20:00", "compartment": "PM", "window_min": 60}
+  ]
+}

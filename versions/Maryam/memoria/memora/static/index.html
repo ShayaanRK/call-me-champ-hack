@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MEMORA</title>
+<style>
+  :root {
+    --bg: #f6f4ef; --panel: #ffffff; --ink: #1d232b; --muted: #5d6673; --line: #e3dfd6;
+    --accent: #2f6f62; --accent-ink: #ffffff; --warn: #b4541a; --warn-bg: #fdf0e6;
+    --ok: #2f7a3f; --ok-bg: #e9f5ec; --info-bg: #eef3f7;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14181d; --panel: #1c2128; --ink: #e8eaed; --muted: #9aa3ad; --line: #2c333c;
+      --accent: #5fb8a5; --accent-ink: #0d1714; --warn: #f0a46a; --warn-bg: #3a2618;
+      --ok: #7fd08f; --ok-bg: #1b3022; --info-bg: #1f2a33;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 18px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; align-items: baseline; gap: 14px; padding: 18px 24px; flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 28px; letter-spacing: .04em; }
+  header .sub { color: var(--muted); font-size: 15px; }
+  header .status { margin-left: auto; font-size: 14px; color: var(--muted); }
+  main { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 18px; padding: 0 24px 24px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; padding: 0 16px 16px; } header { padding: 14px 16px; } }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin-bottom: 18px; }
+  h2 { margin: 0 0 12px; font-size: 19px; }
+  .feed { width: 100%; border-radius: 10px; background: #000; aspect-ratio: 16/9; object-fit: contain; display: block; }
+  .feed-off { aspect-ratio: 16/9; display: grid; place-items: center; border-radius: 10px;
+              background: var(--info-bg); color: var(--muted); text-align: center; padding: 16px; }
+  form.ask { display: flex; gap: 10px; }
+  form.ask input { flex: 1; min-width: 0; font-size: 20px; padding: 14px 16px; border-radius: 10px;
+                   border: 2px solid var(--line); background: var(--bg); color: var(--ink); }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: 10px; padding: 12px 18px;
+           background: var(--accent); color: var(--accent-ink); cursor: pointer; }
+  button.ghost { background: transparent; color: var(--accent); border: 2px solid var(--accent); padding: 8px 14px; font-size: 15px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .chips button { background: var(--info-bg); color: var(--ink); font-weight: 500; font-size: 15px; padding: 8px 12px; }
+  .answer { margin-top: 14px; font-size: 22px; line-height: 1.4; padding: 14px 16px; border-radius: 10px;
+            background: var(--info-bg); min-height: 1em; }
+  .answer:empty { display: none; }
+  .obj { display: grid; grid-template-columns: 84px 1fr; gap: 12px; align-items: center;
+         padding: 10px 0; border-top: 1px solid var(--line); }
+  .obj:first-of-type { border-top: 0; }
+  .obj img, .obj .noimg { width: 84px; height: 56px; object-fit: cover; border-radius: 8px; background: var(--info-bg); }
+  .obj .name { font-weight: 700; font-size: 19px; text-transform: capitalize; }
+  .obj .where { color: var(--muted); font-size: 15px; }
+  .badge { display: inline-block; font-size: 13px; font-weight: 600; padding: 2px 8px; border-radius: 99px; margin-left: 6px; vertical-align: 2px; }
+  .badge.live { background: var(--ok-bg); color: var(--ok); }
+  .badge.last { background: var(--info-bg); color: var(--muted); }
+  .dose { padding: 12px 0; border-top: 1px solid var(--line); display: flex; gap: 12px; align-items: flex-start; }
+  .dose:first-of-type { border-top: 0; }
+  .dose .t { font-weight: 700; font-size: 20px; min-width: 64px; }
+  .dose .body { flex: 1; }
+  .dose .msg { color: var(--muted); font-size: 15px; }
+  .st { font-size: 13px; font-weight: 700; padding: 2px 8px; border-radius: 99px; }
+  .st.acknowledged, .st.activity_observed { background: var(--ok-bg); color: var(--ok); }
+  .st.no_activity, .st.due { background: var(--warn-bg); color: var(--warn); }
+  .st.upcoming { background: var(--info-bg); color: var(--muted); }
+  .reminder { background: var(--warn-bg); color: var(--warn); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; font-weight: 600; }
+  .note { font-size: 14px; color: var(--muted); margin-top: 10px; }
+  ul.events { list-style: none; margin: 0; padding: 0; font-size: 15px; max-height: 280px; overflow: auto; }
+  ul.events li { padding: 6px 0; border-top: 1px solid var(--line); }
+  ul.events li:first-child { border-top: 0; }
+  ul.events time { color: var(--muted); margin-right: 8px; font-variant-numeric: tabular-nums; }
+  .empty { color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>MEMORA</h1>
+  <span class="sub">Local AI Home Guardian · everything stays on this device</span>
+  <span class="status" id="status">connecting…</span>
+</header>
+<main>
+  <div>
+    <section>
+      <h2>Ask MEMORA</h2>
+      <form class="ask" id="askForm">
+        <input id="q" placeholder="Where are my glasses?" autocomplete="off" aria-label="Your question">
+        <button type="submit">Ask</button>
+      </form>
+      <div class="chips">
+        <button type="button" data-q="Where are my glasses?">Where are my glasses?</button>
+        <button type="button" data-q="Where did I last see my keys?">Where are my keys?</button>
+        <button type="button" data-q="When was my phone last detected?">When did you see my phone?</button>
+        <button type="button" data-q="What about my medication today?">My medication today</button>
+      </div>
+      <div class="answer" id="answer" aria-live="polite"></div>
+      <label class="note"><input type="checkbox" id="speak" checked> Read answers aloud</label>
+    </section>
+    <section>
+      <h2>Live view</h2>
+      <img class="feed" id="feed" alt="Annotated camera view">
+      <div class="feed-off" id="feedOff" hidden></div>
+    </section>
+  </div>
+  <div>
+    <section>
+      <h2>Medication today</h2>
+      <div id="reminders"></div>
+      <div id="doses"><p class="empty">Loading…</p></div>
+      <p class="note" id="disclaimer"></p>
+      <button class="ghost" id="refBtn" type="button" title="Use when all compartments are closed and refilled">Re-capture pillbox reference</button>
+    </section>
+    <section>
+      <h2>Your things</h2>
+      <div id="objects"><p class="empty">Loading…</p></div>
+    </section>
+    <section>
+      <h2>Recent activity</h2>
+      <ul class="events" id="events"></ul>
+    </section>
+  </div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const hm = (ts) => new Date(ts * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+function ago(ts) {
+  const s = Math.max(0, Date.now() / 1000 - ts);
+  if (s < 60) return "just now";
+  if (s < 3600) return Math.floor(s / 60) + " min ago";
+  if (s < 86400) return Math.floor(s / 3600) + " h ago";
+  return Math.floor(s / 86400) + " days ago";
+}
+const where = (z) => !z ? "unknown place" : z;
+const STATUS_TEXT = {upcoming: "Upcoming", due: "Due now", activity_observed: "Activity seen",
+                     acknowledged: "Acknowledged", no_activity: "No activity seen"};
+
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+
+let speakOn = true;
+try { speakOn = localStorage.getItem("memora.speak") !== "0"; } catch {}
+$("speak").checked = speakOn;
+$("speak").addEventListener("change", e => { speakOn = e.target.checked; try { localStorage.setItem("memora.speak", speakOn ? "1" : "0"); } catch {} });
+function say(text) {
+  if (!speakOn || !("speechSynthesis" in window)) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  // Prefer an on-device voice so nothing leaves the machine.
+  const local = speechSynthesis.getVoices().find(v => v.localService && v.lang.startsWith("en"));
+  if (local) u.voice = local;
+  u.rate = 0.92;
+  speechSynthesis.speak(u);
+}
+
+async function ask(question) {
+  if (!question.trim()) return;
+  $("answer").textContent = "…";
+  try {
+    const res = await api("/api/ask", {method: "POST", headers: {"Content-Type": "application/json"},
+                                       body: JSON.stringify({question})});
+    $("answer").textContent = res.answer;
+    say(res.answer);
+  } catch (e) { $("answer").textContent = "Sorry, something went wrong."; }
+}
+$("askForm").addEventListener("submit", e => { e.preventDefault(); ask($("q").value); });
+document.querySelectorAll("[data-q]").forEach(b => b.addEventListener("click", () => { $("q").value = b.dataset.q; ask(b.dataset.q); }));
+
+async function ack(doseId, date) {
+  await api("/api/medication/ack", {method: "POST", headers: {"Content-Type": "application/json"},
+                                     body: JSON.stringify({dose_id: doseId, date})});
+  refresh();
+}
+$("refBtn").addEventListener("click", async () => {
+  try { await api("/api/pillbox/reference", {method: "POST"}); $("refBtn").textContent = "Reference captured ✓"; }
+  catch { $("refBtn").textContent = "Not available (no camera / no compartments)"; }
+  setTimeout(() => $("refBtn").textContent = "Re-capture pillbox reference", 3000);
+});
+
+let spokenReminders = new Set();
+async function refresh() {
+  try {
+    const [st, objs, med, ev] = await Promise.all([
+      api("/api/status"), api("/api/objects"), api("/api/medication/today"), api("/api/events?limit=30")]);
+
+    $("status").textContent = `camera: ${st.camera}` + (st.camera === "running" ? ` · ${st.fps} fps · ${st.backend}` : "")
+      + (st.error ? ` · ${st.error}` : "");
+    const live = st.camera === "running";
+    $("feed").hidden = !live; $("feedOff").hidden = live;
+    if (live && !$("feed").src) $("feed").src = "/video_feed";
+    if (!live) $("feedOff").textContent = st.camera === "off" ? "Camera disabled (--no-camera)." : `Camera: ${st.camera}${st.error ? " — " + st.error : ""}`;
+
+    $("objects").innerHTML = objs.length ? objs.map(o => `
+      <div class="obj">
+        ${o.snapshot ? `<img src="/snapshots/${encodeURIComponent(o.snapshot)}" alt="">` : `<div class="noimg"></div>`}
+        <div>
+          <div class="name">${esc(o.label)}${o.visible_now ? '<span class="badge live">visible now</span>' : '<span class="badge last">last seen</span>'}</div>
+          <div class="where">${esc(where(o.zone))} · ${o.visible_now ? "right now" : esc(hm(o.last_seen)) + " (" + ago(o.last_seen) + ")"}</div>
+        </div>
+      </div>`).join("") : '<p class="empty">No objects observed yet.</p>';
+
+    $("reminders").innerHTML = med.reminders.map(r => `<div class="reminder">${esc(r.message)}</div>`).join("");
+    med.reminders.forEach(r => { if (!spokenReminders.has(r.id)) { spokenReminders.add(r.id); say(r.message); } });
+    $("doses").innerHTML = med.doses.length ? med.doses.map(d => `
+      <div class="dose">
+        <div class="t">${esc(d.time)}</div>
+        <div class="body">
+          <div><strong>${esc(d.label)}</strong> <span class="st ${esc(d.status)}">${esc(STATUS_TEXT[d.status] || d.status)}</span></div>
+          <div class="msg">${esc(d.message)}</div>
+        </div>
+        ${d.status !== "acknowledged" && d.status !== "upcoming" ? `<button class="ghost" data-ack="${esc(d.dose_id)}" data-date="${esc(d.date)}">Acknowledge</button>` : ""}
+      </div>`).join("") : '<p class="empty">No medication schedule configured.</p>';
+    document.querySelectorAll("[data-ack]").forEach(b => b.onclick = () => ack(b.dataset.ack, b.dataset.date));
+    $("disclaimer").textContent = med.disclaimer + " MEMORA never recommends doses or changes.";
+
+    const items = [
+      ...ev.objects.map(e => ({ts: e.ts, text: e.event === "moved" ? `${e.label} moved from ${where(e.from_zone)} to ${where(e.to_zone)}`
+                                           : e.event === "lost_from_view" ? `${e.label} out of view (last at ${where(e.from_zone)})`
+                                           : `${e.label} seen at ${where(e.to_zone)}`})),
+      ...ev.pillbox.map(e => ({ts: e.ts, text: `pillbox ${e.compartment}: ${e.event}`})),
+    ].sort((a, b) => b.ts - a.ts).slice(0, 30);
+    $("events").innerHTML = items.length ? items.map(i => `<li><time>${hm(i.ts)}</time>${esc(i.text)}</li>`).join("") : '<li class="empty">Nothing yet.</li>';
+  } catch (e) {
+    $("status").textContent = "offline — is main.py running?";
+  }
+}
+refresh();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>

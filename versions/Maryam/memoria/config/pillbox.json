@@ -1,0 +1,4 @@
+{
+  "_comment": "Compartments in normalized coordinates [x1, y1, x2, y2]. Re-draw them and capture the 'closed' reference image with: python -m scripts.calibrate pillbox",
+  "compartments": []
+}
