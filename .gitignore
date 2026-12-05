@@ -16,3 +16,4 @@ bench/**/*.webm
 bench/**/*.jpg
 bench/**/*.jpeg
 bench/**/*.png
+eval_data/

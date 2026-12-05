@@ -1,0 +1,59 @@
+{
+  "date": "2026-12-05",
+  "device": {
+    "cpu": "11th Gen Intel(R) Core(TM) i7-1165G7 @ 2.80GHz",
+    "physical_cores": 4,
+    "ram_gb": 19.7,
+    "os": "Windows-11-10.0.26300-SP0",
+    "gpu_used": false,
+    "python": "3.13.4",
+    "torch": "2.15.0+cpu",
+    "ultralytics": "8.4.227"
+  },
+  "workload": {
+    "cameras": 3,
+    "seconds": 120,
+    "frame": "960x540",
+    "detect_every_s": 2,
+    "movement_share": 0.2,
+    "video": "generated"
+  },
+  "configs": {
+    "previous (640, no gate)": {
+      "startup_s": 7.8,
+      "detect_ms_median": 130,
+      "detect_ms_p95": 188,
+      "detector_runs_per_min": 85.5,
+      "cpu_cores_busy": 2.33,
+      "peak_ram_mb": 1753,
+      "torch_threads": 7
+    },
+    "640 + motion gate": {
+      "startup_s": 3.7,
+      "detect_ms_median": 129,
+      "detect_ms_p95": 138,
+      "detector_runs_per_min": 28.0,
+      "cpu_cores_busy": 0.9,
+      "peak_ram_mb": 595,
+      "torch_threads": 7
+    },
+    "480 + motion gate": {
+      "startup_s": 2.7,
+      "detect_ms_median": 77,
+      "detect_ms_p95": 82,
+      "detector_runs_per_min": 29.5,
+      "cpu_cores_busy": 0.75,
+      "peak_ram_mb": 588,
+      "torch_threads": 7
+    },
+    "320 + motion gate": {
+      "startup_s": 2.4,
+      "detect_ms_median": 47,
+      "detect_ms_p95": 49,
+      "detector_runs_per_min": 28.5,
+      "cpu_cores_busy": 0.81,
+      "peak_ram_mb": 555,
+      "torch_threads": 7
+    }
+  }
+}

@@ -27,16 +27,6 @@ def contains(rpx, x: float, y: float) -> bool:
     return x1 <= x <= x2 and y1 <= y <= y2
 
 
-def overlap_frac(box, rpx) -> float:
-    """Fraction of `box` (x1,y1,x2,y2 px) that lies inside rectangle `rpx`."""
-    bx1, by1, bx2, by2 = box
-    ix1, iy1 = max(bx1, rpx[0]), max(by1, rpx[1])
-    ix2, iy2 = min(bx2, rpx[2]), min(by2, rpx[3])
-    inter = max(0.0, ix2 - ix1) * max(0.0, iy2 - iy1)
-    area = max(1e-6, (bx2 - bx1) * (by2 - by1))
-    return inter / area
-
-
 def describe_position(box, w: int, h: int) -> str:
     cx = (box[0] + box[2]) / 2 / w
     cy = (box[1] + box[3]) / 2 / h

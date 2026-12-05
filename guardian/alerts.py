@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import logging
-import queue
+import os
 import threading
 import time
 from datetime import datetime
@@ -12,6 +12,7 @@ import cv2
 import numpy as np
 import requests
 
+from .outbox import Outbox
 from .store import Store
 
 log = logging.getLogger("guardian.alerts")
@@ -40,16 +41,27 @@ class Telegram:
                     f"{self.base}/sendPhoto",
                     data={"chat_id": chat, "caption": text[:1024], "parse_mode": "HTML"},
                     files={"photo": f},
-                    timeout=30,
+                    timeout=(5, 30),
                 )
         else:
             r = requests.post(
                 f"{self.base}/sendMessage",
                 data={"chat_id": chat, "text": text[:4096], "parse_mode": "HTML"},
-                timeout=30,
+                timeout=(5, 30),
             )
-        if not r.ok:
-            log.warning("Telegram send failed: %s %s", r.status_code, r.text[:200])
+        r.raise_for_status()  # a rejected message must count as not sent
+
+
+def play_siren() -> None:
+    """Audible alarm from this computer's speaker. Needs no internet and no open browser."""
+    if os.name != "nt":
+        print("\a", end="", flush=True)  # terminal bell
+        return
+    import winsound
+
+    for _ in range(3):
+        winsound.Beep(1200, 350)
+        winsound.Beep(800, 350)
 
 
 class AlertManager:
@@ -65,8 +77,11 @@ class AlertManager:
         self.ntfy_topic = acfg["ntfy"]["topic"]
         self.ntfy_server = acfg["ntfy"]["server"].rstrip("/")
         self._last: dict[str, float] = {}
-        self._q: queue.Queue = queue.Queue()
-        threading.Thread(target=self._worker, daemon=True, name="alert-sender").start()
+        self.local_sound = bool(acfg.get("local_sound", True))
+        self.siren = play_siren
+        self._siren_playing = threading.Lock()
+        self.outbox = Outbox(secrets=(self.telegram.token, self.ntfy_topic))
+        threading.Thread(target=self.outbox.run_forever, daemon=True, name="alert-sender").start()
         channels = ["console", "dashboard"]
         if self.telegram.ready:
             channels.append("telegram")
@@ -107,8 +122,24 @@ class AlertManager:
 
         color = COLORS.get(severity, "")
         print(f"{color} {severity.upper()} \033[0m {ts:%H:%M:%S} [{camera or '-'}] {title} - {message}", flush=True)
-        self._q.put((severity, title, message, camera, snapshot, ts))
+        if severity == "critical" and self.local_sound:
+            self._sound_siren()
+        self._queue_phone_alert(severity, title, message, camera, snapshot, ts)
         return True
+
+    def _sound_siren(self) -> None:
+        if not self._siren_playing.acquire(blocking=False):
+            return  # already sounding
+
+        def run() -> None:
+            try:
+                self.siren()
+            except Exception as e:  # no sound device
+                log.warning("Local alarm sound failed: %s", e)
+            finally:
+                self._siren_playing.release()
+
+        threading.Thread(target=run, daemon=True, name="siren").start()
 
     def notify(self, kind: str, title: str, message: str, camera: str | None = None,
                frame: np.ndarray | None = None, severity: str = "info") -> None:
@@ -118,33 +149,35 @@ class AlertManager:
     def reset_cooldown(self, key: str) -> None:
         self._last.pop(key, None)
 
-    def _worker(self) -> None:
-        data_dir = self.snap_dir.parent
-        while True:
-            severity, title, message, camera, snapshot, ts = self._q.get()
-            icon = ICONS.get(severity, "")
-            where = f" ({camera})" if camera else ""
-            text = f"{icon} <b>{_esc(title)}</b>{_esc(where)}\n{_esc(message)}\n<i>{ts:%a %H:%M:%S}</i>"
-            photo = data_dir / snapshot if snapshot else None
-            if self.telegram.ready:
-                try:
-                    self.telegram.send(text, photo)
-                except requests.RequestException as e:
-                    log.warning("Telegram error: %s", str(e).replace(self.telegram.token, "<token>"))
-            if self.ntfy_topic:
-                try:
-                    requests.post(
-                        f"{self.ntfy_server}/{self.ntfy_topic}",
-                        data=f"{message}{where}".encode("utf-8"),
-                        headers={
-                            "Title": title.encode("ascii", "ignore").decode() or "Guardian alert",
-                            "Priority": NTFY_PRIORITY.get(severity, "3"),
-                            "Tags": NTFY_TAGS.get(severity, ""),
-                        },
-                        timeout=15,
-                    )
-                except requests.RequestException as e:
-                    log.warning("ntfy error: %s", e)
+    def _queue_phone_alert(self, severity, title, message, camera, snapshot, ts) -> None:
+        icon = ICONS.get(severity, "")
+        where = f" ({camera})" if camera else ""
+        text = f"{icon} <b>{_esc(title)}</b>{_esc(where)}\n{_esc(message)}\n<i>{ts:%a %H:%M:%S}</i>"
+        photo = self.snap_dir.parent / snapshot if snapshot else None
+
+        if self.telegram.ready:
+            def telegram(delayed: bool) -> None:
+                # the note goes first: a photo caption is cut at 1024 characters
+                note = f"\u23f1 <b>DELAYED</b>: happened {ts:%a %H:%M}, could not be sent then.\n" if delayed else ""
+                self.telegram.send(note + text, photo)
+
+            self.outbox.add("Telegram", telegram, severity)
+
+        if self.ntfy_topic:
+            def ntfy(delayed: bool) -> None:
+                note = f"[DELAYED, happened {ts:%a %H:%M}] " if delayed else ""
+                requests.post(
+                    f"{self.ntfy_server}/{self.ntfy_topic}",
+                    data=f"{note}{message}{where}".encode("utf-8"),
+                    headers={
+                        "Title": title.encode("ascii", "ignore").decode() or "Guardian alert",
+                        "Priority": NTFY_PRIORITY.get(severity, "3"),
+                        "Tags": NTFY_TAGS.get(severity, ""),
+                    },
+                    timeout=(5, 15),
+                ).raise_for_status()
+
+            self.outbox.add("ntfy", ntfy, severity)
 
 
 def _esc(s: str) -> str:

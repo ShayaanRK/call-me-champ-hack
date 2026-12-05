@@ -10,11 +10,11 @@ from ..geometry import rect_px
 
 if TYPE_CHECKING:
     from ..app import App, CameraUnit
-    from ..vision import DetectedObject, Person
+    from ..vision import DetectedObject
 
 
 class Monitor:
-    """One safety rule bound to one camera."""
+    """One rule bound to one camera."""
 
     kind = "base"
     needs_objects = False
@@ -43,7 +43,7 @@ class Monitor:
         h, w = frame.shape[:2]
         return rect_px(self.zone(name), w, h)
 
-    def process(self, frame: np.ndarray, persons: list["Person"], objects: list["DetectedObject"] | None, now: datetime) -> None:
+    def process(self, frame: np.ndarray, objects: list["DetectedObject"] | None, now: datetime) -> None:
         pass
 
     def tick(self, now: datetime) -> None:

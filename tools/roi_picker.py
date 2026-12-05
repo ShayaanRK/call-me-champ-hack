@@ -4,7 +4,7 @@
     python tools/roi_picker.py --source rtsp://user:pass@192.168.1.21:554/stream1
 
 Drag a rectangle, press ENTER/SPACE to accept it, type its name in the console
-(stove, pillbox, door, kitchen, bed, sofa, or a place name like "nightstand"),
+(pillbox, or a place name like "nightstand"),
 then draw the next one. Press ESC in the picker window when done.
 """
 from __future__ import annotations
@@ -46,13 +46,13 @@ def main() -> None:
         x, y, bw, bh = cv2.selectROI("Draw a zone (ENTER to accept, ESC when finished)", canvas, showCrosshair=False)
         if bw == 0 or bh == 0:
             break
-        name = input("Zone name (stove/pillbox/door/kitchen/bed/sofa or a place name): ").strip() or f"zone{len(zones) + 1}"
+        name = input("Zone name (pillbox, or a place name): ").strip() or f"zone{len(zones) + 1}"
         zones[name] = [round(x / w, 3), round(y / h, 3), round((x + bw) / w, 3), round((y + bh) / h, 3)]
         cv2.rectangle(canvas, (x, y), (x + bw, y + bh), (0, 255, 0), 2)
         cv2.putText(canvas, name, (x + 4, y + 18), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
     cv2.destroyAllWindows()
 
-    special = {"stove", "pillbox", "door", "kitchen", "bed", "sofa"}
+    special = {"pillbox"}
     print("\n# paste under your camera in config.yaml")
     print("    zones:")
     for k, v in zones.items():

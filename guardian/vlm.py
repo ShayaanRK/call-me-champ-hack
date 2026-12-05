@@ -1,6 +1,5 @@
 """Vision-language checks with Claude, used where pixel rules alone are not reliable:
-which pill compartment was emptied, is the stove really on, does the person look ready
-to go outside, and a live "find my glasses" search across all cameras.
+which pill compartment was emptied, and a live "find my glasses" search across all cameras.
 
 Every call runs on a worker thread and returns a Future, so the video loop never waits.
 """
@@ -38,7 +37,9 @@ def _jpeg_b64(img: np.ndarray, max_side: int = 1024) -> str:
 class VLM:
     def __init__(self, cfg: dict):
         self.model = cfg.get("model", "claude-opus-5-5")
-        self.enabled = bool(cfg.get("enabled", True))
+        self.enabled = bool(cfg.get("enabled", False))
+        self.configured = self.enabled  # stays True if the AI later fails, so doses become "unverified"
+        self.search_timeout = float(cfg.get("search_timeout_seconds", 60))
         self.client = None
         self.pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="vlm")
         if not self.enabled:
@@ -47,7 +48,9 @@ class VLM:
             import anthropic
 
             self._anthropic = anthropic
-            self.client = anthropic.Anthropic(max_retries=2, timeout=90)
+            self.client = anthropic.Anthropic(
+                max_retries=int(cfg.get("max_retries", 0)), timeout=float(cfg.get("timeout_seconds", 20))
+            )
             self.pool.submit(self._verify)
         except Exception as e:
             log.warning("AI vision checks disabled: %s", e)
@@ -69,15 +72,18 @@ class VLM:
     def available(self) -> bool:
         return self.enabled and self.client is not None
 
-    def _ask(self, images: list[tuple[str, np.ndarray]], prompt: str, schema: dict, effort: str = "low") -> dict | None:
+    def _ask(self, images: list[tuple[str, np.ndarray]], prompt: str, schema: dict, effort: str = "low",
+             timeout: float | None = None) -> dict | None:
         content: list[dict] = []
         for label, img in images:
             content.append({"type": "text", "text": label})
             content.append({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": _jpeg_b64(img)}})
         content.append({"type": "text", "text": prompt})
         a = self._anthropic
+        extra = {} if timeout is None else {"timeout": timeout}
         try:
             resp = self.client.beta.messages.create(
+                **extra,
                 model=self.model,
                 max_tokens=16000,
                 system=SYSTEM,
@@ -149,42 +155,6 @@ class VLM:
         )
         return self._ask([("Image A (before):", before), ("Image B (after):", after)], prompt, schema, effort="medium")
 
-    def stove_state(self, frame: np.ndarray) -> dict | None:
-        schema = {
-            "type": "object",
-            "properties": {
-                "stove_on": {"type": "boolean"},
-                "evidence": {"type": "string"},
-                "confidence": CONFIDENCE,
-            },
-            "required": ["stove_on", "evidence", "confidence"],
-            "additionalProperties": False,
-        }
-        prompt = (
-            "This frame is from a kitchen camera; the stove or cooktop is inside the green box. "
-            "Is any burner, hob or the oven switched on? Signs include a visible flame, a glowing red "
-            "element, a lit indicator light, or a pot steaming or boiling. Give the evidence in one short sentence."
-        )
-        return self._ask([("Kitchen camera:", frame)], prompt, schema)
-
-    def exit_check(self, frame: np.ndarray) -> dict | None:
-        schema = {
-            "type": "object",
-            "properties": {
-                "appears_leaving": {"type": "boolean"},
-                "outdoor_clothing": {"type": "boolean"},
-                "description": {"type": "string"},
-            },
-            "required": ["appears_leaving", "outdoor_clothing", "description"],
-            "additionalProperties": False,
-        }
-        prompt = (
-            "This frame is from the camera that watches the front door, at night. Describe in one "
-            "sentence what the person is doing. Are they wearing outdoor clothing (coat, jacket, shoes, "
-            "hat)? Do they appear to be leaving (opening the door, holding the handle, carrying a bag)?"
-        )
-        return self._ask([("Front door camera:", frame)], prompt, schema)
-
     def find_object(self, item: str, frames: dict[str, np.ndarray]) -> dict | None:
         cams = list(frames)
         schema = {
@@ -205,4 +175,5 @@ class VLM:
             "If not visible in any view, set found to false and camera to 'none'."
         )
         images = [(f"Camera '{name}':", img) for name, img in frames.items()]
-        return self._ask(images, prompt, schema, effort="medium")
+        # a person is waiting for this answer and no alarm depends on it, so it may take longer
+        return self._ask(images, prompt, schema, effort="medium", timeout=getattr(self, "search_timeout", 60))

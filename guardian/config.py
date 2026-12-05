@@ -7,32 +7,6 @@ from pathlib import Path
 import yaml
 
 DEFAULT_RULES = {
-    "fall": {
-        "confirm_seconds": 6,        # lying posture must persist this long before alarming
-        "torso_angle_deg": 55,       # torso tilt from vertical that counts as lying
-        "aspect_ratio": 1.25,        # box width/height that counts as lying (when keypoints are unclear)
-        "aspect_ratio_no_hips": 2.0, # stricter when the hips cannot be seen
-        "min_kpt_conf": 0.35,
-        "escalate_seconds": 60,      # second alarm if still on the floor
-        "ignore_zones": ["bed", "sofa"],
-    },
-    "night_exit": {
-        "night_start": "22:00",
-        "night_end": "06:00",
-        "dwell_seconds": 3,          # how long someone must stand at the door
-        "left_home_minutes": 3,      # escalate if nobody is seen on any camera afterwards
-        "cooldown_minutes": 10,
-        "ai_describe": True,         # ask the vision model whether they look dressed to go out
-    },
-    "stove": {
-        "method": "color",           # color | vlm
-        "on_ratio": 0.015,           # share of "hot" (flame / glowing) pixels in the stove zone
-        "unattended_minutes": 5,
-        "repeat_minutes": 5,
-        "max_on_minutes": 90,
-        "ai_confirm": True,          # confirm with the vision model before alarming
-        "vlm_interval_seconds": 60,  # only used when method == vlm
-    },
     "pills": {
         "rows": 1,
         "cols": 7,
@@ -44,12 +18,18 @@ DEFAULT_RULES = {
         "motion_threshold": 6.0,     # mean pixel change in the pillbox zone that counts as "touched"
         "settle_seconds": 3,
         "cell_change_threshold": 14.0,
+        "fill_delta": 0.02,          # change in a compartment's edge share that counts as more / fewer pills
+        "edge_threshold": 0.3,       # how strong an outline must be (relative to brightness) to count
+        "min_watched_share": 0.9,    # below this, Guardian says "could not check" instead of "not taken"
         "check_weekday": True,       # warn if the wrong day's compartment was emptied
         "notify_on_dose": True,      # send a reassuring "dose taken" message
     },
     "objects": {
         "interval_seconds": 2.0,
         "min_conf": 0.25,
+        "min_hits": 2,               # detections in a row before the saved location changes
+        "motion_gate": True,         # skip the detector while nothing in view moves
+        "heartbeat_seconds": 60,     # ... but look at least this often
         "items": [
             {"name": "glasses", "prompts": ["eyeglasses", "glasses"]},
             {"name": "keys", "prompts": ["keys", "key ring"]},
@@ -79,20 +59,25 @@ def load_config(path: str | Path) -> dict:
     cfg.setdefault("caregiver_name", "")
     cfg.setdefault("data_dir", "data")
     cfg.setdefault("process_fps", 4)
+    cfg.setdefault("camera_offline_seconds", 30)  # alarm when a camera sends nothing for this long
     cfg.setdefault("cameras", [])
     cfg["rules"] = _merge(DEFAULT_RULES, cfg.get("rules"))
     cfg["vision"] = _merge(
         {
-            "pose_model": "yolo11n-pose.pt",
             "object_model": "yolov8s-worldv2.pt",
             "fallback_object_model": "yolo11n.pt",
-            "person_conf": 0.45,
             "imgsz": 640,
-            "rotation_check_seconds": 1.0,  # extra turned-frame pass so lying people are not missed
+            "cache_vocabulary": True,  # save the detector with the item names built in
         },
         cfg.get("vision"),
     )
-    cfg["vlm"] = _merge({"enabled": True, "model": "claude-opus-5-5"}, cfg.get("vlm"))
+    cfg["vlm"] = _merge(
+        # short and without retries: the pill record and its alerts wait for the answer
+        # off by default: with it off, no picture is sent to any AI service
+        {"enabled": False, "model": "claude-opus-5-5", "timeout_seconds": 20, "max_retries": 0,
+         "search_timeout_seconds": 60},
+        cfg.get("vlm"),
+    )
     cfg["dashboard"] = _merge(
         {"enabled": True, "host": "127.0.0.1", "port": 8000, "username": "family", "password": ""},
         cfg.get("dashboard"),
@@ -106,6 +91,7 @@ def load_config(path: str | Path) -> dict:
     ntfy["topic"] = os.environ.get("NTFY_TOPIC") or ntfy.get("topic") or ""
     ntfy.setdefault("server", "https://ntfy.sh")
     alerts.setdefault("default_cooldown_minutes", 5)
+    alerts.setdefault("local_sound", True)  # siren from this computer on critical alarms
     cfg["dashboard"]["password"] = os.environ.get("GUARDIAN_DASHBOARD_PASSWORD") or cfg["dashboard"]["password"]
 
     for cam in cfg["cameras"]:

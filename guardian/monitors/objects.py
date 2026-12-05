@@ -1,4 +1,4 @@
-"""Problem 2 - lost objects: remember where each item (glasses, keys, ...) was last seen."""
+"""Lost objects: remember where each item (glasses, keys, ...) was last seen."""
 from __future__ import annotations
 
 import time
@@ -17,6 +17,8 @@ class ObjectMonitor(Monitor):
         super().__init__(unit, app)
         self.last_saved: dict[str, tuple[float, str]] = {}  # item -> (monotonic time, place)
         self.visible: list = []
+        self.hits: dict[str, tuple[str, int]] = {}  # item -> (place, detections in a row)
+        self.min_hits = int(self.rules.get("min_hits", 1))
         self.dir = app.data_dir / "last_seen"
         self.dir.mkdir(parents=True, exist_ok=True)
 
@@ -28,7 +30,7 @@ class ObjectMonitor(Monitor):
                 return name
         return describe_position(box, w, h)
 
-    def process(self, frame, persons, objects, now):
+    def process(self, frame, objects, now):
         if objects is None:
             return
         self.visible = objects
@@ -36,8 +38,15 @@ class ObjectMonitor(Monitor):
         for o in objects:
             if o.name not in best or o.conf > best[o.name].conf:
                 best[o.name] = o
+        # one stray detection must not overwrite where the item really is
+        self.hits = {n: h for n, h in self.hits.items() if n in best}
         for name, o in best.items():
             place = self.place_of(o.box, frame)
+            before = self.hits.get(name)
+            count = before[1] + 1 if before and before[0] == place else 1
+            self.hits[name] = (place, count)
+            if count < self.min_hits:
+                continue
             prev = self.last_saved.get(name)
             snapshot = None
             # save a new photo when the item moved, or every 60 s
@@ -60,7 +69,8 @@ class ObjectMonitor(Monitor):
         img = frame.copy()
         cv2.rectangle(img, (int(x1), int(y1)), (int(x2), int(y2)), (0, 255, 255), 2)
         img = img[cy1:cy2, cx1:cx2]
-        fname = f"{name.replace(' ', '_')}.jpg"
+        # one file per camera, so a record never shows another room's picture
+        fname = f"{name}_{self.unit.id}.jpg".replace(" ", "_")
         cv2.imwrite(str(self.dir / fname), img, [cv2.IMWRITE_JPEG_QUALITY, 88])
         return f"last_seen/{fname}"
 

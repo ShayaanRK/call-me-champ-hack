@@ -1,8 +1,8 @@
-"""Guardian - watches home cameras for a person living with Alzheimer's and alerts their family.
+"""Guardian - tracks pills and lost items for a person living with Alzheimer's and alerts their family.
 
     python main.py                         # uses config.yaml
     python main.py --config config.demo.yaml
-    python main.py --fake-time 03:00       # pretend it is 3 AM (demo the night-door rule)
+    python main.py --fake-time 07:55       # start just before the 08:00 dose (demo the pill schedule)
 """
 from __future__ import annotations
 
@@ -18,9 +18,9 @@ from guardian.config import load_config
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Guardian home safety monitor")
+    ap = argparse.ArgumentParser(description="Guardian: pill and lost-item monitor")
     ap.add_argument("--config", default="config.yaml")
-    ap.add_argument("--fake-time", help="start the clock at HH:MM (or an ISO datetime) for demos")
+    ap.add_argument("--fake-time", help="start the clock at HH:MM (or an ISO datetime), to demo the pill schedule")
     ap.add_argument("--no-dashboard", action="store_true")
     ap.add_argument("--duration", type=float, default=0, help="stop after N seconds (testing)")
     ap.add_argument("-v", "--verbose", action="store_true")
