@@ -1,12 +1,18 @@
 """Open-vocabulary object detection (YOLO-World), used to find glasses, keys, wallet and so on."""
 from __future__ import annotations
 
+import hashlib
 import logging
+import os
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 
 log = logging.getLogger("guardian.vision")
+
+ROOT = Path(__file__).resolve().parents[1]
+os.environ.setdefault("YOLO_AUTOINSTALL", "False")  # never install packages while watching a home
 
 
 @dataclass
@@ -39,18 +45,18 @@ class Vision:
         name = self.cfg.get("object_model") or ""
         if "world" in name.lower():
             try:
-                log.info("Loading open-vocabulary model %s for: %s", name, ", ".join(prompts))
-                model = YOLO(name)
-                model.set_classes(prompts)
-                self.obj_model = model
+                self.obj_model = self._open_vocabulary(name, prompts)
                 self.class_to_item = {i: (owners[i], prompts[i]) for i in range(len(prompts))}
                 self.object_backend = "open-vocabulary"
                 return
-            except Exception as e:  # CLIP missing, offline, etc.
-                log.warning("Open-vocabulary model unavailable (%s); falling back to COCO classes", e)
+            except Exception as e:  # CLIP missing, offline on first start, etc.
+                log.warning("Open-vocabulary model unavailable (%s); trying the fallback", e)
 
         fallback = self.cfg.get("fallback_object_model", "yolo11n.pt")
-        model = YOLO(fallback)
+        if not Path(fallback).exists() and not (ROOT / fallback).exists():
+            log.error("No object model available: lost-item tracking is OFF, the pill monitor still runs")
+            return
+        model = YOLO(str(ROOT / fallback if (ROOT / fallback).exists() else fallback))
         names = {v: k for k, v in model.names.items()}
         for p, owner in zip(prompts, owners):
             if p in names:
@@ -60,6 +66,27 @@ class Vision:
             log.warning("COCO model cannot detect: %s (install CLIP for open-vocabulary detection)", ", ".join(missing))
         self.obj_model = model
         self.object_backend = "coco"
+
+    def _open_vocabulary(self, name: str, prompts: list[str]):
+        """The item names are turned into model weights once and saved. Later starts load that file,
+        so the large text model is not loaded and no internet is needed."""
+        from ultralytics import YOLO
+
+        key = hashlib.sha1("|".join([Path(name).name, *prompts]).encode()).hexdigest()[:8]
+        baked = ROOT / "weights" / f"items-{key}-{Path(name).stem}.pt"
+        if self.cfg.get("cache_vocabulary", True) and baked.exists():
+            log.info("Loading detector %s (item names built in)", baked.name)
+            return YOLO(str(baked))
+        log.info("Loading open-vocabulary model %s for: %s", name, ", ".join(prompts))
+        model = YOLO(str(ROOT / name) if (ROOT / name).exists() else name)
+        model.set_classes(prompts)
+        if self.cfg.get("cache_vocabulary", True):
+            try:
+                baked.parent.mkdir(exist_ok=True)
+                model.save(str(baked))
+            except Exception as e:
+                log.warning("Could not save the prepared detector: %s", e)
+        return model
 
     def objects(self, frame: np.ndarray, min_conf: float) -> list[DetectedObject]:
         if self.obj_model is None or not self.class_to_item:

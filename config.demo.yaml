@@ -29,7 +29,7 @@ rules:
     min_hours_between_doses: 4
 
 vlm:
-  enabled: true
+  enabled: false   # everything runs on this computer
 
 alerts:
   default_cooldown_minutes: 1

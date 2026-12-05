@@ -37,7 +37,8 @@ def _jpeg_b64(img: np.ndarray, max_side: int = 1024) -> str:
 class VLM:
     def __init__(self, cfg: dict):
         self.model = cfg.get("model", "claude-opus-5-5")
-        self.enabled = bool(cfg.get("enabled", True))
+        self.enabled = bool(cfg.get("enabled", False))
+        self.configured = self.enabled  # stays True if the AI later fails, so doses become "unverified"
         self.search_timeout = float(cfg.get("search_timeout_seconds", 60))
         self.client = None
         self.pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="vlm")

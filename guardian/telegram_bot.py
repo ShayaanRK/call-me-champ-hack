@@ -39,6 +39,10 @@ class TelegramBot(threading.Thread):
                     params={"timeout": 25, "offset": self.offset, "allowed_updates": '["message"]'},
                     timeout=35,
                 )
+                if not r.ok:  # a wrong token or a server problem: do not hammer Telegram
+                    log.warning("Telegram refused the request (HTTP %s); check the bot token", r.status_code)
+                    threading.Event().wait(60)
+                    continue
                 for upd in r.json().get("result", []):
                     self.offset = upd["update_id"] + 1
                     msg = upd.get("message") or {}
@@ -82,7 +86,7 @@ class TelegramBot(threading.Thread):
                 return
             ago = _ago(app.clock.now(), r["ts"])
             photo = app.data_dir / r["snapshot"] if r.get("snapshot") else None
-            self._reply(chat, f"🔎 <b>{r['item']}</b> last seen {ago} in the <b>{r['camera']}</b>, {r['place']}.", photo)
+            self._reply(chat, f"🔎 <b>{r['item']}</b> last seen {ago} in the <b>{r['camera']}</b>, {r['place']} (detector score {r['conf']:.2f}; check the photo).", photo)
         elif cmd == "/find":
             if not arg:
                 self._reply(chat, "What should I look for? e.g. /find glasses")

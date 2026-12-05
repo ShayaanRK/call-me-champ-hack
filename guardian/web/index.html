@@ -212,7 +212,7 @@ async function find() {
   catch (e) { box.textContent = "Search failed. Is Guardian still running?"; return; }
   if (run !== findRun) return;
   const saved = last
-    ? `<b>${esc(last.item)}</b> last seen ${esc(last.ts.replace("T", " ").slice(5, 16))} in the <b>${esc(last.camera)}</b>, ${esc(last.place)}.`
+    ? `<b>${esc(last.item)}</b> last seen ${esc(last.ts.replace("T", " ").slice(5, 16))} in the <b>${esc(last.camera)}</b>, ${esc(last.place)} (detector score ${Number(last.conf).toFixed(2)}; check the photo).`
       + (last.snapshot ? `<img src="/media/${esc(last.snapshot)}?t=${encodeURIComponent(last.ts)}" alt="${esc(last.item)}" onclick="zoom(this.src)">` : "")
     : `No saved sighting of "${esc(item)}" yet.`;
   box.innerHTML = saved + (aiOn

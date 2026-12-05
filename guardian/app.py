@@ -12,6 +12,7 @@ import numpy as np
 
 from .alerts import AlertManager
 from .camera import CameraStream
+from .gate import MotionGate
 from .monitors import REGISTRY
 from .monitors.base import Monitor, put_label
 from .store import Store
@@ -33,6 +34,7 @@ class CameraUnit:
         self.raw: np.ndarray | None = None
         self.last_ts = 0.0
         self.last_objects_run = 0.0
+        self.gate = MotionGate()
         self.fps = 0.0
 
     @property
@@ -60,6 +62,8 @@ class App:
         for cam in cfg["cameras"]:
             stream = CameraStream(cam["id"], cam["source"], width=int(cam.get("width", 960)), loop_files=bool(cam.get("loop", True)))
             unit = CameraUnit(cam, stream)
+            obj = cfg["rules"]["objects"]
+            unit.gate = MotionGate(obj["min_hits"], obj["heartbeat_seconds"], obj["motion_gate"])
             for name in cam["monitors"]:
                 if name not in REGISTRY:
                     raise ValueError(f"Unknown monitor '{name}' on camera '{cam['id']}'. Options: {', '.join(REGISTRY)}")
@@ -128,7 +132,8 @@ class App:
         objects = None
         if unit.needs_objects and time.monotonic() - unit.last_objects_run >= obj_interval:
             unit.last_objects_run = time.monotonic()
-            objects = self.vision.objects(frame, obj_conf)
+            if unit.gate.should_run(frame, time.monotonic()):
+                objects = self.vision.objects(frame, obj_conf)
         for m in unit.monitors:
             try:
                 m.process(frame, objects, now)

@@ -12,7 +12,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from guardian.config import DEFAULT_RULES, _merge  # noqa: E402
 from guardian.monitors.objects import ObjectMonitor  # noqa: E402
-from guardian.monitors.pills import PillMonitor, cell_changes  # noqa: E402
+from guardian.gate import MotionGate  # noqa: E402
+from guardian.monitors.pills import PillMonitor  # noqa: E402
+from guardian.pillreader import cell_changes, read_pillbox  # noqa: E402
 from guardian.store import Store  # noqa: E402
 from guardian.vision import DetectedObject  # noqa: E402
 
@@ -51,6 +53,7 @@ class FakeAlerts:
 
 class FakeVLM:
     available = False
+    configured = False
 
 
 class FakeUnit:
@@ -135,18 +138,35 @@ def test_pills_wrong_day(tmp_path):
     assert "wrong_day" in app.alerts.kinds()
 
 
+def _watch(m, start, end, full=(True,) * 7):
+    """One frame a minute of an untouched pill box, with the schedule checked after each."""
+    t = start
+    while t <= end:
+        m.process(pillbox_frame(list(full)), None, t)
+        m.tick(t)
+        t += timedelta(minutes=1)
+
+
+def _pill_monitor(tmp_path, when):
+    app = FakeApp(tmp_path, when)
+    return app, PillMonitor(FakeUnit(zones={"pillbox": PILL_ZONE}), app)
+
+
 def test_missed_dose(tmp_path):
-    t0 = datetime(2026, 12, 7, 7, 0, 0)
-    app = FakeApp(tmp_path, t0)
-    m = PillMonitor(FakeUnit(zones={"pillbox": PILL_ZONE}), app)
-    m.tick(t0)
-    m.tick(datetime(2026, 12, 7, 8, 30))
-    assert "missed_dose" not in app.alerts.kinds()
+    app, m = _pill_monitor(tmp_path, datetime(2026, 12, 7, 6, 55))
+    _watch(m, datetime(2026, 12, 7, 6, 55), datetime(2026, 12, 7, 8, 59))
+    assert app.alerts.sent == []
+    _watch(m, datetime(2026, 12, 7, 9, 0), datetime(2026, 12, 7, 9, 5))
+    assert app.alerts.kinds() == ["missed_dose"]  # only once
+
+
+def test_no_picture_is_not_reported_as_a_missed_dose(tmp_path):
+    app, m = _pill_monitor(tmp_path, datetime(2026, 12, 7, 6, 55))
+    m.tick(datetime(2026, 12, 7, 6, 55))
+    _watch(m, datetime(2026, 12, 7, 7, 0), datetime(2026, 12, 7, 7, 30))  # then the camera dies
     m.tick(datetime(2026, 12, 7, 9, 1))
-    assert "missed_dose" in app.alerts.kinds()
-    n = len(app.alerts.sent)
-    m.tick(datetime(2026, 12, 7, 9, 2))
-    assert len(app.alerts.sent) == n  # only once
+    assert app.alerts.kinds() == ["pills_not_watched"]
+    assert "cannot say" in app.alerts.sent[0][3]
 
 
 def test_dose_dated_later_neither_causes_nor_hides_a_double_dose(tmp_path):
@@ -154,10 +174,10 @@ def test_dose_dated_later_neither_causes_nor_hides_a_double_dose(tmp_path):
     app = FakeApp(tmp_path, night)
     m = PillMonitor(FakeUnit(zones={"pillbox": PILL_ZONE}), app)
     # a daytime rehearsal left a dose that is "in the future" for a --fake-time 02:55 run
-    app.store.add_dose(night.replace(hour=14), "Mon", "cam", None, "pixel-diff", "rehearsal")
-    m._register_dose(["Mon"], night, blank(), "pixel-diff", "first dose tonight")
+    app.store.add_dose(night.replace(hour=14), "Mon", "cam", None, "local", "rehearsal")
+    m._register_dose(["Mon"], night, blank(), "local", "first dose tonight")
     assert "double_dose" not in app.alerts.kinds()
-    m._register_dose(["Mon"], night + timedelta(minutes=3), blank(), "pixel-diff", "again")
+    m._register_dose(["Mon"], night + timedelta(minutes=3), blank(), "local", "again")
     assert "double_dose" in app.alerts.kinds()
 
 
@@ -280,7 +300,8 @@ def test_ai_calls_give_up_quickly(monkeypatch):
                 return None
 
     monkeypatch.setattr(anthropic, "Anthropic", Client)
-    VLM(load_config(Path(__file__).resolve().parents[1] / "config.yaml")["vlm"])
+    cfg = load_config(Path(__file__).resolve().parents[1] / "config.yaml")["vlm"]
+    VLM({**cfg, "enabled": True})
     assert seen == {"max_retries": 0, "timeout": 20.0}
 
 
@@ -341,13 +362,11 @@ def test_stale_frames_are_not_shown_or_searched_as_live():
     assert list(searched) == ["Hall"]
 
 
-# --------------------------------------------------------------------------- demo config
-
-
 # --------------------------------------------------------------------------- pills with the AI check
 class AnsweringVLM:
     """Answers every pill check with `answer`; an Exception instance is raised instead."""
     available = True
+    configured = True
 
     def __init__(self, answer):
         self.answer = answer
@@ -401,8 +420,9 @@ def test_failed_or_unsure_ai_check_is_unverified(tmp_path, answer):
 def test_confident_ai_answers_are_trusted(tmp_path):
     app, _, doses = _ai_pill_check(tmp_path / "yes", _ai_says(True, "high"))
     assert doses == [("Mon", "ai")] and app.alerts.kinds() == ["dose_taken"]
-    app, _, doses = _ai_pill_check(tmp_path / "no", _ai_says(False, "medium"))
-    assert doses == [] and app.alerts.sent == []
+    # the AI says "nothing taken" but the camera check saw pills go: ask a person
+    app, _, doses = _ai_pill_check(tmp_path / "no", _ai_says(False, "high"))
+    assert doses == [("Mon", "unverified")] and app.alerts.kinds() == ["pill_unverified"]
 
 
 def test_unverified_dose_asks_to_check_the_box_instead_of_missed(tmp_path):
@@ -418,8 +438,59 @@ def test_ai_failure_keeps_the_local_safety_checks(tmp_path):
     assert doses == [("Mon, Tue", "unverified")]
     assert app.alerts.kinds() == ["multi_compartment"]
     assert "(unverified)" in app.alerts.sent[0][2]
-    app, _, doses = _ai_pill_check(tmp_path / "all", None, emptied=tuple(range(7)))
-    assert doses == [] and app.alerts.sent == []  # whole box changed: treated as lighting
+    app, m, doses = _ai_pill_check(tmp_path / "all", None, emptied=tuple(range(7)))
+    assert doses == [] and app.alerts.kinds() == ["pill_unverified"]  # never silent
+    assert m.unclear
+
+
+# --------------------------------------------------------------------------- the on-device pill reading
+def _read(before_full, after_full):
+    before = pillbox_frame(before_full)[200:260, 100:520]
+    after = pillbox_frame(after_full)[200:260, 100:520]
+    return read_pillbox(before, after, 1, 7, ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"])
+
+
+@pytest.mark.parametrize("emptied", [1, 2, 3, 5, 7])
+def test_reading_reports_every_emptied_compartment(emptied):
+    reading = _read([True] * 7, [i >= emptied for i in range(7)])
+    assert reading["verdict"] == "removed" and len(reading["cells"]) == emptied
+
+
+def test_reading_tells_a_refill_from_a_dose_and_admits_doubt():
+    assert _read([False] * 7, [True] + [False] * 6)["verdict"] == "added"
+    assert _read([True] + [False] * 6, [False, True] + [False] * 5)["verdict"] == "unsure"  # moved, or both
+    assert _read([True] * 7, [True] * 7)["verdict"] == "no_change"
+
+
+def test_large_removal_without_ai_raises_an_alarm(tmp_path):
+    app, m = _pill_monitor(tmp_path, datetime(2026, 12, 7, 8, 5))
+    after = pillbox_frame([False] * 5 + [True] * 2)
+    m._evaluate(pillbox_frame([True] * 7)[200:260, 100:520], after[200:260, 100:520], after, datetime(2026, 12, 7, 8, 5))
+    assert app.alerts.kinds() == ["multi_compartment"] and "5 compartments" in app.alerts.sent[0][2]
+
+
+def test_refill_is_not_counted_as_a_dose(tmp_path):
+    app, m = _pill_monitor(tmp_path, datetime(2026, 12, 7, 8, 5))
+    after = pillbox_frame([True] + [False] * 6)
+    m._evaluate(pillbox_frame([False] * 7)[200:260, 100:520], after[200:260, 100:520], after, datetime(2026, 12, 7, 8, 5))
+    assert app.alerts.kinds() == ["pill_added"]
+    assert app.store.doses_between(datetime(2026, 12, 7), datetime(2026, 12, 8)) == []
+
+
+def test_ai_that_was_switched_on_but_broke_does_not_give_reassurance(tmp_path):
+    app, m = _pill_monitor(tmp_path, datetime(2026, 12, 7, 8, 5))
+    app.vlm = type("Broken", (), {"available": False, "configured": True})()
+    after = pillbox_frame([False] + [True] * 6)
+    m._evaluate(pillbox_frame([True] * 7)[200:260, 100:520], after[200:260, 100:520], after, datetime(2026, 12, 7, 8, 5))
+    assert app.alerts.kinds() == ["pill_unverified"]
+
+
+def test_ai_is_off_unless_asked_for():
+    from guardian.config import load_config
+
+    root = Path(__file__).resolve().parents[1]
+    for name in ("config.yaml", "config.demo.yaml"):
+        assert load_config(root / name)["vlm"]["enabled"] is False
 
 
 def test_double_dose_with_an_unverified_dose_is_still_reported(tmp_path):
@@ -452,15 +523,61 @@ def test_dashboard_search_does_not_send_pictures_to_the_ai_by_itself():
 
 
 # --------------------------------------------------------------------------- objects
+def _glasses(x, conf=0.6):
+    return DetectedObject("glasses", "eyeglasses", np.array([x, 250, x + 40, 270], np.float32), conf)
+
+
 def test_object_last_seen_with_place(tmp_path):
     t0 = datetime(2026, 12, 5, 10, 0, 0)
     app = FakeApp(tmp_path, t0)
     m = ObjectMonitor(FakeUnit(places={"nightstand": [0.0, 0.5, 0.3, 1.0]}), app)
-    glasses = DetectedObject("glasses", "eyeglasses", np.array([50, 250, 90, 270], np.float32), 0.6)
-    m.process(blank(), [glasses], t0)
+    m.process(blank(), [_glasses(50)], t0)
+    assert app.store.last_seen("glasses") == []  # one detection is not enough
+    m.process(blank(), [_glasses(50)], t0)
     row = app.store.last_seen("glasses")[0]
     assert row["place"] == "nightstand" and row["camera"] == "Test room"
     assert (tmp_path / row["snapshot"]).exists()
+    m.process(blank(), [_glasses(500, 0.26)], t0)  # a stray detection elsewhere
+    assert app.store.last_seen("glasses")[0]["place"] == "nightstand"
+
+
+def test_each_camera_keeps_its_own_photo(tmp_path):
+    t0 = datetime(2026, 12, 5, 10, 0, 0)
+    app = FakeApp(tmp_path, t0)
+    kitchen, hall = FakeUnit(), FakeUnit()
+    kitchen.id, hall.id = "kitchen", "hall"
+    names = []
+    for unit in (kitchen, hall):
+        m = ObjectMonitor(unit, app)
+        for _ in range(2):
+            m.process(blank(), [_glasses(50)], t0)
+        names.append(app.store.last_seen("glasses")[0]["snapshot"])
+    assert names == ["last_seen/glasses_kitchen.jpg", "last_seen/glasses_hall.jpg"]
+
+
+def test_motion_gate_skips_a_still_room_but_looks_again_after_a_change():
+    gate = MotionGate(confirm_runs=2, heartbeat_s=60)
+    still = blank()
+    moved = blank()
+    moved[100:140, 300:360] = 220
+    assert [gate.should_run(still, t) for t in (0, 2, 4, 6)] == [True, True, False, False]
+    assert [gate.should_run(moved, t) for t in (8, 10, 12)] == [True, True, False]
+    assert gate.should_run(moved, 75)  # heartbeat
+    assert all(MotionGate(enabled=False).should_run(still, t) for t in range(5))
+
+
+def test_missing_object_model_does_not_stop_the_pill_monitor(tmp_path, monkeypatch):
+    import ultralytics
+
+    from guardian.vision import Vision
+
+    def offline(*args, **kwargs):
+        raise OSError("no internet")
+
+    monkeypatch.setattr(ultralytics, "YOLO", offline)
+    v = Vision({"object_model": "none-world.pt", "fallback_object_model": str(tmp_path / "missing.pt")},
+               [{"name": "keys"}], True)
+    assert v.object_backend == "none" and v.objects(blank(), 0.2) == []
 
 
 if __name__ == "__main__":

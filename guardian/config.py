@@ -18,12 +18,18 @@ DEFAULT_RULES = {
         "motion_threshold": 6.0,     # mean pixel change in the pillbox zone that counts as "touched"
         "settle_seconds": 3,
         "cell_change_threshold": 14.0,
+        "fill_delta": 0.02,          # change in a compartment's edge share that counts as more / fewer pills
+        "edge_threshold": 0.3,       # how strong an outline must be (relative to brightness) to count
+        "min_watched_share": 0.9,    # below this, Guardian says "could not check" instead of "not taken"
         "check_weekday": True,       # warn if the wrong day's compartment was emptied
         "notify_on_dose": True,      # send a reassuring "dose taken" message
     },
     "objects": {
         "interval_seconds": 2.0,
         "min_conf": 0.25,
+        "min_hits": 2,               # detections in a row before the saved location changes
+        "motion_gate": True,         # skip the detector while nothing in view moves
+        "heartbeat_seconds": 60,     # ... but look at least this often
         "items": [
             {"name": "glasses", "prompts": ["eyeglasses", "glasses"]},
             {"name": "keys", "prompts": ["keys", "key ring"]},
@@ -61,12 +67,14 @@ def load_config(path: str | Path) -> dict:
             "object_model": "yolov8s-worldv2.pt",
             "fallback_object_model": "yolo11n.pt",
             "imgsz": 640,
+            "cache_vocabulary": True,  # save the detector with the item names built in
         },
         cfg.get("vision"),
     )
     cfg["vlm"] = _merge(
         # short and without retries: the pill record and its alerts wait for the answer
-        {"enabled": True, "model": "claude-opus-5-5", "timeout_seconds": 20, "max_retries": 0,
+        # off by default: with it off, no picture is sent to any AI service
+        {"enabled": False, "model": "claude-opus-5-5", "timeout_seconds": 20, "max_retries": 0,
          "search_timeout_seconds": 60},
         cfg.get("vlm"),
     )
