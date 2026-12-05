@@ -39,6 +39,7 @@ class VLM:
     def __init__(self, cfg: dict):
         self.model = cfg.get("model", "claude-opus-5-5")
         self.enabled = bool(cfg.get("enabled", True))
+        self.search_timeout = float(cfg.get("search_timeout_seconds", 60))
         self.client = None
         self.pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="vlm")
         if not self.enabled:
@@ -47,7 +48,9 @@ class VLM:
             import anthropic
 
             self._anthropic = anthropic
-            self.client = anthropic.Anthropic(max_retries=2, timeout=90)
+            self.client = anthropic.Anthropic(
+                max_retries=int(cfg.get("max_retries", 0)), timeout=float(cfg.get("timeout_seconds", 20))
+            )
             self.pool.submit(self._verify)
         except Exception as e:
             log.warning("AI vision checks disabled: %s", e)
@@ -69,15 +72,18 @@ class VLM:
     def available(self) -> bool:
         return self.enabled and self.client is not None
 
-    def _ask(self, images: list[tuple[str, np.ndarray]], prompt: str, schema: dict, effort: str = "low") -> dict | None:
+    def _ask(self, images: list[tuple[str, np.ndarray]], prompt: str, schema: dict, effort: str = "low",
+             timeout: float | None = None) -> dict | None:
         content: list[dict] = []
         for label, img in images:
             content.append({"type": "text", "text": label})
             content.append({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": _jpeg_b64(img)}})
         content.append({"type": "text", "text": prompt})
         a = self._anthropic
+        extra = {} if timeout is None else {"timeout": timeout}
         try:
             resp = self.client.beta.messages.create(
+                **extra,
                 model=self.model,
                 max_tokens=16000,
                 system=SYSTEM,
@@ -205,4 +211,5 @@ class VLM:
             "If not visible in any view, set found to false and camera to 'none'."
         )
         images = [(f"Camera '{name}':", img) for name, img in frames.items()]
-        return self._ask(images, prompt, schema, effort="medium")
+        # a person is waiting for this answer and no alarm depends on it, so it may take longer
+        return self._ask(images, prompt, schema, effort="medium", timeout=getattr(self, "search_timeout", 60))

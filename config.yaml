@@ -77,8 +77,10 @@ rules:
 vlm:
   enabled: true              # Claude double-checks pills, stove, door and runs "find my glasses"
   model: claude-opus-5-5
+  timeout_seconds: 20        # if the AI has not answered by then, the pixel rules decide
 
 alerts:
+  local_sound: true          # siren from this computer on critical alarms (works without internet)
   telegram:                  # or set TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID
     bot_token: ""
     chat_id: ""

@@ -369,6 +369,129 @@ def test_dose_dated_later_neither_causes_nor_hides_a_double_dose(tmp_path):
     assert "double_dose" in app.alerts.kinds()
 
 
+# --------------------------------------------------------------------------- offline
+class Ticks:
+    t = 0.0
+
+    def __call__(self):
+        return self.t
+
+
+def _http_error(status):
+    import requests
+
+    response = requests.Response()
+    response.status_code = status
+    return requests.HTTPError(f"{status} error", response=response)
+
+
+def _sender(log, name, failures):
+    def send(delayed):
+        if failures:
+            raise failures.pop(0)
+        log.append((name, delayed))
+
+    return send
+
+
+def test_phone_alert_is_retried_until_it_gets_through():
+    import requests
+
+    from guardian.outbox import Outbox
+
+    ticks, sent = Ticks(), []
+    box = Outbox(clock=ticks)
+    box.add("ntfy", _sender(sent, "fall", [requests.ConnectionError("offline"), _http_error(502)]), "critical")
+    assert box.run_one() and box.waiting == 1
+    assert not box.run_one()  # backing off
+    ticks.t = 5
+    assert box.run_one() and sent == []
+    ticks.t = 15
+    assert box.run_one()
+    assert sent == [("fall", True)] and box.waiting == 0  # marked as delayed
+
+
+def test_rejected_alert_is_dropped_and_critical_goes_first():
+    from guardian.outbox import Outbox
+
+    ticks, sent = Ticks(), []
+    box = Outbox(clock=ticks)
+    box.add("Telegram", _sender(sent, "bad token", [_http_error(401)]), "critical")
+    box.run_one()
+    assert box.items == []
+    box.add("ntfy", _sender(sent, "dose taken", []), "ok")
+    box.add("ntfy", _sender(sent, "missed dose", []), "high")
+    box.add("ntfy", _sender(sent, "fall", []), "critical")
+    while box.run_one():
+        pass
+    assert [name for name, _ in sent] == ["fall", "missed dose", "dose taken"]
+
+
+def test_telegram_refusal_counts_as_not_sent(monkeypatch):
+    import requests
+
+    from guardian import alerts
+
+    def refuse(*args, **kwargs):
+        r = requests.Response()
+        r.status_code = 429
+        return r
+
+    monkeypatch.setattr(alerts.requests, "post", refuse)
+    with pytest.raises(requests.HTTPError):
+        alerts.Telegram("token", "1").send("hello")
+
+
+def test_critical_alarm_sounds_locally_and_survives_no_internet(tmp_path, monkeypatch):
+    import threading
+    import time
+
+    import requests
+
+    from guardian import alerts
+
+    def offline(*args, **kwargs):
+        raise requests.ConnectionError("no internet")
+
+    monkeypatch.setattr(alerts.requests, "post", offline)
+    cfg = {"alerts": {"telegram": {"bot_token": "", "chat_id": ""},
+                      "ntfy": {"topic": "t", "server": "https://example.invalid"}}}
+    clock = FakeClock(datetime(2026, 12, 5, 14, 0))
+    manager = alerts.AlertManager(cfg, Store(tmp_path / "t.db"), clock, tmp_path)
+    siren = threading.Event()
+    manager.siren = siren.set
+    manager.raise_alert("camera_offline", "high", "Camera offline", "x")
+    assert not siren.wait(0.2)  # only critical alarms make noise
+    manager.raise_alert("fall", "critical", "Possible fall", "x")
+    assert siren.wait(2)
+    deadline = time.time() + 3
+    while manager.outbox.waiting < 2 and time.time() < deadline:
+        time.sleep(0.05)
+    assert manager.outbox.waiting == 2  # both kept for later
+
+
+def test_ai_calls_give_up_quickly(monkeypatch):
+    import anthropic
+
+    from guardian.config import load_config
+    from guardian.vlm import VLM
+
+    seen = {}
+
+    class Client:
+        def __init__(self, **kwargs):
+            seen.update(kwargs)
+
+        class models:
+            @staticmethod
+            def retrieve(model):
+                return None
+
+    monkeypatch.setattr(anthropic, "Anthropic", Client)
+    VLM(load_config(Path(__file__).resolve().parents[1] / "config.yaml")["vlm"])
+    assert seen == {"max_retries": 0, "timeout": 20.0}
+
+
 # --------------------------------------------------------------------------- camera watchdog
 def test_dead_camera_raises_one_alarm_and_reports_recovery(tmp_path):
     from guardian.watchdog import CameraWatchdog

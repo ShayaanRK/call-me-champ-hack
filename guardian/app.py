@@ -236,6 +236,7 @@ class App:
             "doses_today": self.doses_today(),
             "schedule": self.cfg["rules"]["pills"]["schedule"] if pm else [],
             "next_dose": pm.next_dose(now) if pm else None,
+            "unsent_alerts": self.alerts.outbox.waiting,
         }
 
     def status_text(self) -> str:
@@ -250,4 +251,6 @@ class App:
             lines.append(f"💊 Doses today: {taken}. Next: {s['next_dose']}")
         open_alerts = [a for a in s["alerts"] if not a["acknowledged"]]
         lines.append(f"🔔 Unacknowledged alerts: {len(open_alerts)}")
+        if s["unsent_alerts"]:
+            lines.append(f"📵 Alerts still waiting to be sent: {s['unsent_alerts']}")
         return "\n".join(lines)

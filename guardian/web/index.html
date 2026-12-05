@@ -70,6 +70,7 @@
   <h1>Guardian</h1>
   <span class="who" id="who"></span>
   <span class="spacer"></span>
+  <span class="chip warn" id="unsent" style="display:none"></span>
   <span class="chip" id="clock"></span>
   <span class="chip" id="ai"></span>
   <span class="chip" id="objb"></span>
@@ -140,6 +141,8 @@ function render(s) {
   $("clock").textContent = d.toLocaleString([], {weekday: "short", hour: "2-digit", minute: "2-digit", second: "2-digit"}) + (s.clock_shifted ? " (demo time)" : "");
   $("clock").className = "chip" + (s.clock_shifted ? " warn" : "");
   aiOn = s.ai_checks;
+  $("unsent").style.display = s.unsent_alerts ? "" : "none";
+  $("unsent").textContent = `${s.unsent_alerts} phone alert(s) not sent yet`;
   $("ai").textContent = s.ai_checks ? "AI checks on" : "AI checks off";
   $("ai").className = "chip " + (s.ai_checks ? "ok" : "warn");
   $("objb").textContent = "objects: " + s.object_backend;

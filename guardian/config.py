@@ -93,7 +93,12 @@ def load_config(path: str | Path) -> dict:
         },
         cfg.get("vision"),
     )
-    cfg["vlm"] = _merge({"enabled": True, "model": "claude-opus-5-5"}, cfg.get("vlm"))
+    cfg["vlm"] = _merge(
+        # short and without retries: stove alarms and pill records wait for the answer
+        {"enabled": True, "model": "claude-opus-5-5", "timeout_seconds": 20, "max_retries": 0,
+         "search_timeout_seconds": 60},
+        cfg.get("vlm"),
+    )
     cfg["dashboard"] = _merge(
         {"enabled": True, "host": "127.0.0.1", "port": 8000, "username": "family", "password": ""},
         cfg.get("dashboard"),
@@ -107,6 +112,7 @@ def load_config(path: str | Path) -> dict:
     ntfy["topic"] = os.environ.get("NTFY_TOPIC") or ntfy.get("topic") or ""
     ntfy.setdefault("server", "https://ntfy.sh")
     alerts.setdefault("default_cooldown_minutes", 5)
+    alerts.setdefault("local_sound", True)  # siren from this computer on critical alarms
     cfg["dashboard"]["password"] = os.environ.get("GUARDIAN_DASHBOARD_PASSWORD") or cfg["dashboard"]["password"]
 
     for cam in cfg["cameras"]:
