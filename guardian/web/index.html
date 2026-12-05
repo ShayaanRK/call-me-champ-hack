@@ -52,11 +52,18 @@
   .result img { width: 100%; border-radius: 4px; margin-top: 6px; display: block; cursor: zoom-in; }
   .result button { margin-top: 8px; }
   .result .note { font-size: 12px; color: var(--muted); margin-top: 4px; }
-  .doses { list-style: none; margin: 0; padding: 0; }
-  .doses li { padding: 6px 0; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; font-size: 14px; }
-  .doses li:last-child { border: 0; }
-  .missing { color: var(--amber); }
-  .taken { color: var(--green); }
+  .sched { list-style: none; margin: 0; padding: 0; }
+  .sched li { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
+  .sched li:last-child { border: 0; }
+  .badge { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; }
+  .badge.pending { background: #eee; color: var(--muted); }
+  .badge.taken { background: var(--green-bg); color: var(--green); }
+  .badge.warning { background: var(--red-bg); color: var(--red); }
+  .badge.check { background: var(--amber-bg); color: var(--amber); }
+  .demo-tag { font-size: 11px; background: #ece6ff; color: #4a2fa3; border-radius: 4px; padding: 1px 6px; margin-left: 6px; }
+  .demo { border: 1px dashed #9b87d9; }
+  .demo .row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .demo kbd { font-size: 11px; color: var(--muted); }
   .log { max-height: 260px; overflow: auto; font-size: 12.5px; }
   .log div { padding: 3px 0; border-bottom: 1px dashed var(--line); }
   .log span { color: var(--muted); margin-right: 6px; font-variant-numeric: tabular-nums; }
@@ -74,6 +81,7 @@
   <span class="chip" id="clock"></span>
   <span class="chip" id="ai"></span>
   <span class="chip" id="objb"></span>
+  <button id="voice">Speak to Mom: off</button>
   <button id="sound">Enable sound</button>
 </header>
 <div id="banner"><span id="bannerText"></span><button id="bannerAck">Acknowledge</button></div>
@@ -85,6 +93,10 @@
       <div id="alerts"></div>
     </section>
     <section class="card">
+      <h2>Pills today</h2>
+      <ul class="sched" id="sched"></ul>
+    </section>
+    <section class="card">
       <h2>Where is...?</h2>
       <div class="find">
         <input id="findInput" placeholder="glasses, keys, wallet..." />
@@ -93,9 +105,16 @@
       <div class="result" id="findResult"></div>
       <div class="items" id="items"></div>
     </section>
-    <section class="card">
-      <h2>Pills today</h2>
-      <ul class="doses" id="doses"></ul>
+    <section class="card demo" id="demoCard" style="display:none">
+      <h2>Demo controls <span class="demo-tag">everything here is marked "demo"</span></h2>
+      <div class="row" id="demoDoses"></div>
+      <div class="row">
+        <button onclick="demoClock(15)">Clock +15 min <kbd>K</kbd></button>
+        <button onclick="demoClock(135)">Clock +2 h 15 <kbd>J</kbd></button>
+        <button id="liveBtn" onclick="demoLive()"></button>
+        <button onclick="demoReset()">Reset <kbd>0</kbd></button>
+      </div>
+      <div class="mon">Keys 1–7 enter "compartment emptied" for Mon–Sun. The rules, alerts and photo are real; the reading is not.</div>
     </section>
     <section class="card">
       <h2>Activity</h2>
@@ -166,7 +185,7 @@ function render(s) {
 
   $("alerts").innerHTML = s.alerts.length ? s.alerts.slice(0, 12).map(a => `
     <div class="alert ${a.severity} ${a.acknowledged ? "acked" : ""}">
-      <div class="t">${esc(a.title)}</div>
+      <div class="t">${esc(a.title)}${a.message.includes("[Demo:") ? '<span class="demo-tag">demo</span>' : ""}</div>
       <div class="m">${esc(a.message)}</div>
       ${a.snapshot ? `<img src="/media/${esc(a.snapshot)}" alt="alert snapshot" onclick="zoom(this.src)">` : ""}
       <div class="f"><span>${esc(a.ts.replace("T", " ").slice(5, 16))} · ${esc(a.camera || "")}</span>
@@ -179,20 +198,9 @@ function render(s) {
       <div><b>${esc(r.item)}</b><br>${esc(r.camera)}, ${esc(r.place)}<br><span class="mon">${esc(r.ts.replace("T", " ").slice(5, 16))}</span></div>
     </div>`).join("") : `<div class="empty">No items seen yet.</div>`;
 
-  const doses = s.doses_today;
-  const rows = s.schedule.map(t => {
-    const due = new Date(s.now.slice(0, 11) + t);
-    const win = 60 * 60 * 1000;
-    const near = doses.filter(x => Math.abs(new Date(x.ts) - due) <= win);
-    const hit = near.find(x => x.source !== "unverified") || near[0];
-    if (hit && hit.source === "unverified") return `<li><span>${esc(t)}</span><span class="missing">? ${hm(hit.ts)} · unverified, check the box</span></li>`;
-    if (hit) return `<li><span>${esc(t)}</span><span class="taken">✓ ${hm(hit.ts)} · ${esc(hit.compartment)}</span></li>`;
-    return `<li><span>${esc(t)}</span><span class="${new Date(s.now) > due ? "missing" : "mon"}">${new Date(s.now) > due ? "not taken yet" : "upcoming"}</span></li>`;
-  });
-  const extra = doses.filter(x => !s.schedule.some(t => Math.abs(new Date(x.ts) - new Date(s.now.slice(0, 11) + t)) <= 3600000));
-  extra.forEach(x => rows.push(`<li><span>${hm(x.ts)}</span><span class="missing">extra dose · ${esc(x.compartment)}${x.source === "unverified" ? " (unverified)" : ""}</span></li>`));
-  $("doses").innerHTML = rows.join("") || `<li class="empty">No pill schedule configured.</li>`;
-
+  renderSchedule(s);
+  renderDemo(s);
+  speakNew(s.alerts);
   $("log").innerHTML = s.events.map(e => `<div><span>${hm(e.ts)}</span>${esc(e.message)}</div>`).join("");
 }
 
@@ -235,6 +243,82 @@ async function askAi(item, saved, run) {
 }
 $("findBtn").onclick = find;
 $("findInput").onkeydown = (e) => { if (e.key === "Enter") find(); };
+
+// ---- pills today: one row per scheduled time
+function renderSchedule(s) {
+  const now = new Date(s.now), win = 3600000;
+  const rows = s.schedule.map(t => {
+    const due = new Date(s.now.slice(0, 11) + t);
+    const near = s.doses_today.filter(d => Math.abs(new Date(d.ts) - due) <= win);
+    const demo = near.some(d => d.source === "simulated") ? '<span class="demo-tag">demo</span>' : "";
+    const what = near.map(d => `${hm(d.ts)} ${esc(d.compartment)}`).join(", ");
+    let badge;
+    if (near.length > 1) badge = `<span class="badge warning">Warning: ${near.length} doses</span>`;
+    else if (near.length && near[0].source === "unverified") badge = `<span class="badge check">Check the box</span>`;
+    else if (near.length) badge = `<span class="badge taken">Taken</span>`;
+    else if (now > new Date(due.getTime() + win)) badge = `<span class="badge warning">Not seen taken</span>`;
+    else badge = `<span class="badge pending">Pending</span>`;
+    return `<li><span><b>${esc(t)}</b> <span class="mon">${what}</span>${demo}</span>${badge}</li>`;
+  });
+  const extra = s.doses_today.filter(d => !s.schedule.some(t => Math.abs(new Date(d.ts) - new Date(s.now.slice(0, 11) + t)) <= win));
+  extra.forEach(d => rows.push(`<li><span><b>${hm(d.ts)}</b> <span class="mon">${esc(d.compartment)}</span></span><span class="badge warning">Extra dose</span></li>`));
+  $("sched").innerHTML = rows.join("") || `<li class="empty">No pill schedule configured.</li>`;
+}
+
+// ---- calm spoken messages for the patient (browser speech, on this computer only)
+let voiceOn = false, spokenIds = null;
+const SAY = {
+  dose_taken: "Well done. Your pills are taken for now.",
+  double_dose: "Please don't take any more pills now. Your family will call you soon.",
+  wrong_day: "Those were the pills for another day. Your family will call you to help.",
+  multi_compartment: "Please don't take any more pills now. Your family will call you soon.",
+  missed_dose: "It is time for your pills. They are in today's compartment.",
+};
+$("voice").onclick = () => {
+  voiceOn = !voiceOn;
+  $("voice").textContent = "Speak to Mom: " + (voiceOn ? "on" : "off");
+  if (voiceOn) say("Hello. I will speak here when it matters.");
+};
+function say(text) {
+  if (!("speechSynthesis" in window)) return;
+  const u = new SpeechSynthesisUtterance(text);
+  u.rate = 0.85; u.pitch = 1.0;
+  speechSynthesis.cancel(); speechSynthesis.speak(u);
+}
+function speakNew(alerts) {
+  const ids = new Set(alerts.map(a => a.id));
+  if (spokenIds && voiceOn) {
+    const fresh = alerts.filter(a => !spokenIds.has(a.id) && SAY[a.kind]);
+    if (fresh.length) say(SAY[fresh[0].kind]);
+  }
+  spokenIds = ids;
+}
+
+// ---- demo controls (only when demo_controls is on in the config)
+let demoState = null, pillLabels = [];
+const post = (url, body) => fetch(url, {method: "POST", headers: {"Content-Type": "application/json", "X-Guardian": "1"}, body: JSON.stringify(body || {})}).then(refresh);
+function renderDemo(s) {
+  demoState = s.demo; pillLabels = s.pill_labels || [];
+  $("demoCard").style.display = demoState ? "" : "none";
+  if (!demoState) return;
+  if (!$("demoDoses").childElementCount) {
+    $("demoDoses").innerHTML = pillLabels.map((l, i) => `<button onclick="demoDose(${i})">${esc(l)} emptied${i < 9 ? ` <kbd>${i + 1}</kbd>` : ""}</button>`).join("");
+  }
+  $("liveBtn").innerHTML = `Live pill reading: ${demoState.live_pill_reading ? "on" : "off"} <kbd>L</kbd>`;
+}
+function demoDose(i) { if (pillLabels[i]) post("/api/demo/dose", {compartment: pillLabels[i]}); }
+function demoClock(m) { post("/api/demo/clock", {minutes: m}); }
+function demoLive() { post("/api/demo/live", {on: !demoState.live_pill_reading}); }
+function demoReset() { if (confirm("Clear today's doses, alerts and log?")) post("/api/demo/reset"); }
+document.addEventListener("keydown", (e) => {
+  if (!demoState || e.target.tagName === "INPUT" || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k >= "1" && k <= "9") demoDose(Number(k) - 1);
+  else if (k === "j") demoClock(135);
+  else if (k === "k") demoClock(15);
+  else if (k === "l") demoLive();
+  else if (k === "0") demoReset();
+});
 
 function zoom(src) { $("zoom").querySelector("img").src = src; $("zoom").style.display = "flex"; }
 $("zoom").onclick = () => $("zoom").style.display = "none";

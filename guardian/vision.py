@@ -42,10 +42,14 @@ class Vision:
                 prompts.append(p)
                 owners.append(it["name"])
 
+        # per-item thresholds, and look-alikes the model may pick instead of a tracked item
+        self.item_conf = {it["name"]: float(it["min_conf"]) for it in items if "min_conf" in it}
+        decoys = list(self.cfg.get("ignore_prompts") or [])
+
         name = self.cfg.get("object_model") or ""
         if "world" in name.lower():
             try:
-                self.obj_model = self._open_vocabulary(name, prompts)
+                self.obj_model = self._open_vocabulary(name, prompts + decoys)
                 self.class_to_item = {i: (owners[i], prompts[i]) for i in range(len(prompts))}
                 self.object_backend = "open-vocabulary"
                 return
@@ -100,6 +104,6 @@ class Vision:
             return out
         for box, conf, cls in zip(res.boxes.xyxy.cpu().numpy(), res.boxes.conf.cpu().numpy(), res.boxes.cls.cpu().numpy()):
             item = self.class_to_item.get(int(cls))
-            if item:
+            if item and float(conf) >= self.item_conf.get(item[0], min_conf):
                 out.append(DetectedObject(item[0], item[1], box, float(conf)))
         return out

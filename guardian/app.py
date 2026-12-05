@@ -56,6 +56,7 @@ class App:
         self.store = Store(self.data_dir / "guardian.db")
         self.alerts = AlertManager(cfg, self.store, clock, self.data_dir)
         self.vlm = VLM(cfg["vlm"])
+        self.demo = {"controls": bool(cfg["demo_controls"]), "live_pill_reading": True}
         self._stop = threading.Event()
 
         self.units: list[CameraUnit] = []
@@ -157,6 +158,27 @@ class App:
                     return m
         return None
 
+    def demo_dose(self, comp: str) -> None:
+        pm = self.pill_monitor()
+        frame = pm.unit.raw if pm else None
+        if pm is None or frame is None:
+            raise ValueError("No pill box camera picture yet")
+        pm.simulate_dose(comp, self.clock.now(), frame)
+
+    def demo_clock(self, minutes: float) -> None:
+        self.clock.offset += timedelta(minutes=minutes)
+        self.store.add_event(self.clock.now(), "demo", None, f"Demo: clock moved forward {minutes:g} min")
+
+    def demo_reset(self) -> None:
+        self.store.clear_history()
+        for u in self.units:
+            for m in u.monitors:
+                if m.kind == "pills":
+                    m.checked.clear()
+                    m.unclear.clear()
+                    m.pending.clear()
+        self.store.add_event(self.clock.now(), "demo", None, "Demo reset: doses, alerts and log cleared")
+
     def doses_today(self) -> list[dict]:
         now = self.clock.now()
         start = datetime.combine(now.date(), datetime.min.time())
@@ -216,6 +238,8 @@ class App:
             "schedule": self.cfg["rules"]["pills"]["schedule"] if pm else [],
             "next_dose": pm.next_dose(now) if pm else None,
             "unsent_alerts": self.alerts.outbox.waiting,
+            "demo": self.demo if self.demo["controls"] else None,
+            "pill_labels": pm.labels if pm else [],
         }
 
     def status_text(self) -> str:

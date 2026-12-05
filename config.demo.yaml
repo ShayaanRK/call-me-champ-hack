@@ -7,8 +7,9 @@
 #   lower right   = "desk"    (put glasses, keys or a phone here, then search for them)
 
 patient_name: Mom
-data_dir: data_demo
+data_dir: data_stage
 process_fps: 5
+demo_controls: true   # buttons / keys for the stage demo. Everything they do is marked "demo".
 
 cameras:
   - id: demo
@@ -25,8 +26,18 @@ rules:
     rows: 1
     cols: 7
     col_labels: [Mon, Tue, Wed, Thu, Fri, Sat, Sun]
+    row_labels: [AM]   # one row: the morning compartments, as on the slides
     schedule: ["08:00", "20:00"]
     min_hours_between_doses: 4
+
+  objects:
+    items:            # only what the demo shows
+      - {name: glasses, prompts: [eyeglasses], min_conf: 0.45}
+      - {name: phone, prompts: [cell phone]}
+
+vision:
+  # shiny look-alikes: when one of these fits better, nothing is reported
+  ignore_prompts: [watch, jewelry, metal object, light reflection, plastic bottle, spoon]
 
 vlm:
   enabled: false   # everything runs on this computer

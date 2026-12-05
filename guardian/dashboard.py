@@ -41,6 +41,39 @@ def create_server(app) -> Flask:
         app.store.ack_alert(alert_id)
         return jsonify(ok=True)
 
+    def _demo_guard():
+        if not app.demo["controls"] or request.headers.get("X-Guardian") != "1":
+            abort(403)
+        return request.get_json(silent=True) or {}
+
+    @server.post("/api/demo/dose")
+    def demo_dose():
+        body = _demo_guard()
+        try:
+            app.demo_dose(str(body.get("compartment", "")))
+        except ValueError as e:
+            return jsonify(ok=False, error=str(e)), 400
+        return jsonify(ok=True)
+
+    @server.post("/api/demo/clock")
+    def demo_clock():
+        minutes = float(_demo_guard().get("minutes", 0))
+        if not 0 < minutes <= 24 * 60:
+            abort(400)
+        app.demo_clock(minutes)
+        return jsonify(ok=True)
+
+    @server.post("/api/demo/live")
+    def demo_live():
+        app.demo["live_pill_reading"] = bool(_demo_guard().get("on", True))
+        return jsonify(ok=True)
+
+    @server.post("/api/demo/reset")
+    def demo_reset():
+        _demo_guard()
+        app.demo_reset()
+        return jsonify(ok=True)
+
     @server.get("/api/where")
     def where():
         return jsonify(app.where(request.args.get("item", "")))

@@ -25,6 +25,8 @@ log = logging.getLogger("guardian.pills")
 
 WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 UNVERIFIED = "unverified"  # dose source when the reading is not certain
+SIMULATED = "simulated"    # dose entered with a demo button: the rules run, the reading did not
+DEMO_NOTE = " [Demo: this reading was entered with a button, not read by the camera.]"
 
 
 class PillMonitor(Monitor):
@@ -92,6 +94,9 @@ class PillMonitor(Monitor):
         self.status_text = f"{self.state} (motion {self.motion:.1f})"
 
     def _evaluate(self, before, after, frame, now) -> None:
+        if not self.app.demo["live_pill_reading"]:
+            self.app.store.add_event(now, "pillbox_touched", self.cam, "Pill box used (live reading paused for the demo)")
+            return
         reading = read_pillbox(before, after, self.rows, self.cols, self.labels,
                                change_threshold=float(self.rules["cell_change_threshold"]),
                                fill_delta=float(self.rules["fill_delta"]),
@@ -167,6 +172,7 @@ class PillMonitor(Monitor):
         sure = source != UNVERIFIED
         tag = "" if sure else " (unverified)"
         doubt = "" if sure else f" {details} Please check the pill box."
+        note = DEMO_NOTE if source == SIMULATED else ""
 
         if prev and ts - datetime.fromisoformat(prev["ts"]) < self.min_gap:
             gap = (ts - datetime.fromisoformat(prev["ts"])).total_seconds() / 3600
@@ -175,6 +181,7 @@ class PillMonitor(Monitor):
                        f"({prev['compartment']} at {prev['ts'][11:16]}).")
             if not both:
                 message += " At least one of these two could not be confirmed. Please check the pill box."
+            message += note
             self.app.alerts.raise_alert(
                 "double_dose", "critical" if both else "high",
                 f"Possible DOUBLE DOSE{'' if both else ' (unverified)'}: {self.who}", message,
@@ -184,7 +191,7 @@ class PillMonitor(Monitor):
         if len(comps) > 1:
             self.app.alerts.raise_alert(
                 "multi_compartment", "high", f"{self.who} emptied {len(comps)} compartments{tag}",
-                f"Compartments {comp} were emptied at {ts:%H:%M} - more than one dose may have been taken.{doubt}",
+                f"Compartments {comp} were emptied at {ts:%H:%M} - more than one dose may have been taken.{doubt}{note}",
                 self.cam, snap, key=f"multi:{ts:%Y%m%d%H%M}",
             )
             return
@@ -193,7 +200,7 @@ class PillMonitor(Monitor):
         if self.rules.get("check_weekday") and days_in_label and today not in days_in_label:
             self.app.alerts.raise_alert(
                 "wrong_day", "high", f"Pills taken from the wrong day{tag}",
-                f"{self.who} took the {comp} pills, but today is {ts:%A}.{doubt}",
+                f"{self.who} took the {comp} pills, but today is {ts:%A}.{doubt}{note}",
                 self.cam, snap, key=f"wrong_day:{ts:%Y%m%d%H}",
             )
             return
@@ -205,7 +212,17 @@ class PillMonitor(Monitor):
             )
         elif self.rules.get("notify_on_dose"):
             self.app.alerts.notify("dose_taken", f"{self.who}'s pills: {comp} removed",
-                                   f"{details} At {ts:%H:%M}.", self.cam, snap, severity="ok")
+                                   f"{details} At {ts:%H:%M}.{note}", self.cam, snap, severity="ok")
+
+    def simulate_dose(self, comp: str, now: datetime, frame) -> None:
+        """Demo button: the rules, alerts and photo are real; the reading of the box is not."""
+        if comp not in self.labels:
+            raise ValueError(f"Unknown compartment {comp!r}")
+        snap = frame.copy()
+        h, w = frame.shape[:2]
+        draw_zone(snap, rect_px(self.zone("pillbox"), w, h), "PILLBOX", (0, 255, 0), 3)
+        self.app.store.add_event(now, "demo", self.cam, f"Demo button: {comp} emptied (simulated reading)")
+        self._register_dose([comp], now, snap, SIMULATED, f"Pills removed from {comp}.")
 
     def watched_share(self, start: datetime, end: datetime) -> float:
         """Share of the minutes between start and end in which the pill box was on camera."""

@@ -71,6 +71,7 @@ class FakeApp:
         self.alerts = FakeAlerts()
         self.vlm = FakeVLM()
         self.data_dir = tmp_path
+        self.demo = {"controls": True, "live_pill_reading": True}
 
 
 def blank():
@@ -578,6 +579,44 @@ def test_missing_object_model_does_not_stop_the_pill_monitor(tmp_path, monkeypat
     v = Vision({"object_model": "none-world.pt", "fallback_object_model": str(tmp_path / "missing.pt")},
                [{"name": "keys"}], True)
     assert v.object_backend == "none" and v.objects(blank(), 0.2) == []
+
+
+# --------------------------------------------------------------------------- demo controls
+def test_demo_button_runs_the_real_rules_and_is_labelled(tmp_path):
+    app, m = _pill_monitor(tmp_path, datetime(2026, 12, 8, 8, 5))  # a Tuesday
+    m.labels = [f"{d} AM" for d in ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]]
+    m.simulate_dose("Tue AM", datetime(2026, 12, 8, 8, 5), blank())
+    m.simulate_dose("Wed AM", datetime(2026, 12, 8, 10, 20), blank())
+    assert app.alerts.kinds() == ["dose_taken", "double_dose"]
+    assert app.alerts.sent[1][1] == "critical" and "2.2 h" in app.alerts.sent[1][3]
+    assert all("[Demo:" in sent[3] for sent in app.alerts.sent)
+    with pytest.raises(ValueError):
+        m.simulate_dose("Funday", datetime(2026, 12, 8, 11, 0), blank())
+
+
+def test_paused_live_reading_records_nothing(tmp_path):
+    app, m = _pill_monitor(tmp_path, datetime(2026, 12, 7, 8, 5))
+    app.demo["live_pill_reading"] = False
+    after = pillbox_frame([False] + [True] * 6)
+    m._evaluate(pillbox_frame([True] * 7)[200:260, 100:520], after[200:260, 100:520], after, datetime(2026, 12, 7, 8, 5))
+    assert app.alerts.sent == [] and app.store.doses_between(datetime(2026, 12, 7), datetime(2026, 12, 8)) == []
+
+
+def test_demo_endpoints_need_the_flag_and_the_header(tmp_path):
+    from types import SimpleNamespace
+
+    from guardian.dashboard import create_server
+
+    calls = []
+    app = SimpleNamespace(cfg={"dashboard": {"password": ""}}, demo={"controls": False, "live_pill_reading": True},
+                          demo_clock=lambda m: calls.append(m), demo_reset=lambda: calls.append("reset"))
+    client = create_server(app).test_client()
+    assert client.post("/api/demo/clock", json={"minutes": 15}, headers={"X-Guardian": "1"}).status_code == 403
+    app.demo["controls"] = True
+    assert client.post("/api/demo/clock", json={"minutes": 15}).status_code == 403
+    assert client.post("/api/demo/clock", json={"minutes": 15}, headers={"X-Guardian": "1"}).status_code == 200
+    assert client.post("/api/demo/clock", json={"minutes": -60}, headers={"X-Guardian": "1"}).status_code == 400
+    assert calls == [15.0]
 
 
 if __name__ == "__main__":

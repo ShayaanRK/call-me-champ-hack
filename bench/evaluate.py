@@ -157,7 +157,7 @@ def main() -> int:
     cfg = load_config(ROOT / "config.demo.yaml")
     data_dir = ROOT / "eval_data"
     result = {"date": date.today().isoformat(), "pills": evaluate_pills(data_dir, cfg["rules"]["pills"]),
-              "items": evaluate_items(data_dir, cfg)}
+              "items": evaluate_items(data_dir, load_config(ROOT / "config.yaml"))}
     if not result["pills"]["tune_pairs"] and not result["pills"]["test_pairs"] and not result["items"]:
         print("No examples yet. Capture them with: python tools/collect_eval.py --set tune")
         return 1

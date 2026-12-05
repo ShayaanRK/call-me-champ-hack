@@ -48,6 +48,12 @@ class Store:
         with self.lock:
             return [dict(r) for r in self.db.execute(sql, args).fetchall()]
 
+    def clear_history(self) -> None:
+        """Demo reset: doses, alerts and the activity log. Item sightings are kept."""
+        with self.lock:
+            self.db.executescript("DELETE FROM doses; DELETE FROM alerts; DELETE FROM events;")
+            self.db.commit()
+
     # alerts
     def add_alert(self, ts: datetime, kind, severity, title, message, camera, snapshot) -> int:
         return self._exec(
