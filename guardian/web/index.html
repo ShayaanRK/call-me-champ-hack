@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Guardian - Home Safety</title>
+<title>Guardian - Pills and Lost Items</title>
 <style>
   :root {
     --bg: #f4f2ee; --panel: #ffffff; --ink: #1f2328; --muted: #6b6f76; --line: #e4e1da;
@@ -152,7 +152,7 @@ function render(s) {
     const el = $("meta-" + c.id);
     if (!el) continue;
     el.innerHTML = `<b><span class="dot ${c.online ? "on" : ""}"></span>${esc(c.name)}</b>
-      &nbsp;<span class="mon">${c.online ? c.fps + " fps" : "offline"} · ${c.persons} person(s) · last seen ${hm(c.last_person_seen) || "-"}</span>
+      &nbsp;<span class="mon">${c.online ? c.fps + " fps" : "offline"}</span>
       ${c.monitors.map(m => `<div class="mon">${esc(m.monitor)}: ${esc(m.text)}</div>`).join("")}`;
   }
 

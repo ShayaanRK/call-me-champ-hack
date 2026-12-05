@@ -11,10 +11,8 @@ cameras:
   - id: kitchen
     name: Kitchen
     source: "rtsp://user:pass@192.168.1.21:554/stream1"   # IP camera, or 0 for a USB webcam, or a video file
-    monitors: [stove, fall, pills, objects]
+    monitors: [pills, objects]
     zones:
-      stove:   [0.55, 0.40, 0.95, 0.75]   # the cooktop / hob
-      kitchen: [0.00, 0.20, 1.00, 1.00]   # where a person counts as "in the kitchen" (optional: default whole view)
       pillbox: [0.10, 0.55, 0.35, 0.70]   # the weekly pill organizer on the counter
     places:                               # named spots used in "last seen" answers
       kitchen counter: [0.00, 0.50, 0.50, 0.80]
@@ -23,18 +21,14 @@ cameras:
   - id: hallway
     name: Front door
     source: "rtsp://user:pass@192.168.1.22:554/stream1"
-    monitors: [night_exit, fall, objects]
-    zones:
-      door: [0.35, 0.10, 0.70, 0.95]
+    monitors: [objects]
     places:
       key bowl: [0.75, 0.45, 0.95, 0.65]
 
   - id: living
     name: Living room
     source: "rtsp://user:pass@192.168.1.23:554/stream1"
-    monitors: [fall, objects]
-    zones:
-      sofa: [0.05, 0.45, 0.55, 0.90]      # lying here is fine, not a fall
+    monitors: [objects]
     places:
       sofa: [0.05, 0.45, 0.55, 0.90]
       coffee table: [0.50, 0.65, 0.85, 0.95]
@@ -42,9 +36,7 @@ cameras:
   - id: bedroom
     name: Bedroom
     source: "rtsp://user:pass@192.168.1.24:554/stream1"
-    monitors: [fall, objects]
-    zones:
-      bed: [0.30, 0.35, 1.00, 0.95]
+    monitors: [objects]
     places:
       nightstand: [0.05, 0.40, 0.28, 0.65]
 
@@ -57,15 +49,6 @@ rules:
     schedule: ["08:00", "20:00"]
     window_minutes: 60
     min_hours_between_doses: 4
-  stove:
-    method: color            # color (fast pixel rule) or vlm (ask the AI every minute)
-    on_ratio: 0.015          # watch the "heat" number on the dashboard with the stove on/off to tune
-    unattended_minutes: 5
-  night_exit:
-    night_start: "22:00"
-    night_end: "06:00"
-  fall:
-    confirm_seconds: 6
   objects:
     items:
       - {name: glasses, prompts: [eyeglasses, glasses]}
@@ -75,12 +58,12 @@ rules:
       - {name: phone, prompts: [cell phone]}
 
 vlm:
-  enabled: true              # Claude double-checks pills, stove, door and runs "find my glasses"
+  enabled: true              # Claude double-checks pills and runs "find my glasses"
   model: claude-opus-5-5
-  timeout_seconds: 20        # if the AI has not answered by then, the pixel rules decide
+  timeout_seconds: 20        # if the AI has not answered by then, the dose is recorded as unverified
 
 alerts:
-  local_sound: true          # siren from this computer on critical alarms (works without internet)
+  local_sound: true          # beep from this computer on a double dose (works without internet)
   telegram:                  # or set TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID
     bot_token: ""
     chat_id: ""

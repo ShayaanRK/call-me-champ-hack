@@ -15,7 +15,7 @@ from .camera import CameraStream
 from .monitors import REGISTRY
 from .monitors.base import Monitor, put_label
 from .store import Store
-from .vision import SKELETON, Vision
+from .vision import Vision
 from .vlm import VLM
 from .watchdog import CameraWatchdog
 
@@ -32,10 +32,7 @@ class CameraUnit:
         self.jpeg: bytes | None = None
         self.raw: np.ndarray | None = None
         self.last_ts = 0.0
-        self.last_person_seen: datetime | None = None
         self.last_objects_run = 0.0
-        self.last_rotation_run = 0.0
-        self.persons_now = 0
         self.fps = 0.0
 
     @property
@@ -128,35 +125,18 @@ class App:
                 self._stop.wait(spare)
 
     def _process(self, unit: CameraUnit, frame: np.ndarray, now: datetime, obj_interval: float, obj_conf: float) -> None:
-        rotate = (
-            any(m.kind == "fall" for m in unit.monitors)
-            and time.monotonic() - unit.last_rotation_run >= float(self.cfg["vision"]["rotation_check_seconds"])
-        )
-        if rotate:
-            unit.last_rotation_run = time.monotonic()
-        persons = self.vision.persons(frame, check_rotations=rotate)
-        unit.persons_now = len(persons)
-        if persons:
-            unit.last_person_seen = now
         objects = None
         if unit.needs_objects and time.monotonic() - unit.last_objects_run >= obj_interval:
             unit.last_objects_run = time.monotonic()
             objects = self.vision.objects(frame, obj_conf)
         for m in unit.monitors:
             try:
-                m.process(frame, persons, objects, now)
+                m.process(frame, objects, now)
             except Exception:
                 log.exception("Rule %s failed on camera %s", m.kind, unit.id)
 
         unit.raw = frame
         out = frame.copy()
-        for p in persons:
-            x1, y1, x2, y2 = map(int, p.box)
-            cv2.rectangle(out, (x1, y1), (x2, y2), (255, 160, 0), 2)
-            if p.kpts is not None:
-                for a, b in SKELETON:
-                    if p.kpts[a, 2] > 0.35 and p.kpts[b, 2] > 0.35:
-                        cv2.line(out, tuple(map(int, p.kpts[a, :2])), tuple(map(int, p.kpts[b, :2])), (255, 220, 0), 2)
         for m in unit.monitors:
             m.draw(out)
         put_label(out, f"{unit.name}  {now:%a %H:%M:%S}", (8, 22))
@@ -165,10 +145,6 @@ class App:
             unit.jpeg = buf.tobytes()
 
     # ---------------------------------------------------------------- queries
-    def last_person_seen_any(self) -> datetime | None:
-        seen = [u.last_person_seen for u in self.units if u.last_person_seen]
-        return max(seen) if seen else None
-
     def pill_monitor(self):
         for u in self.units:
             for m in u.monitors:
@@ -224,8 +200,6 @@ class App:
                     "name": u.name,
                     "online": u.online,
                     "fps": round(u.fps, 1),
-                    "persons": u.persons_now,
-                    "last_person_seen": u.last_person_seen.isoformat(timespec="seconds") if u.last_person_seen else None,
                     "monitors": [m.status() for m in u.monitors],
                 }
                 for u in self.units
@@ -243,9 +217,9 @@ class App:
         s = self.state()
         lines = [f"<b>{s['patient']}</b> - {datetime.fromisoformat(s['now']):%a %H:%M}"]
         for c in s["cameras"]:
-            seen = c["last_person_seen"][11:16] if c["last_person_seen"] else "never"
             mons = "; ".join(f"{m['monitor']}: {m['text']}" for m in c["monitors"] if m["text"])
-            lines.append(f"{'🟢' if c['online'] else '🔴'} <b>{c['name']}</b> - person last seen {seen}" + (f"\n   {mons}" if mons else ""))
+            state = "watching" if c["online"] else "OFFLINE"
+            lines.append(f"{'🟢' if c['online'] else '🔴'} <b>{c['name']}</b> - {state}" + (f"\n   {mons}" if mons else ""))
         if s["schedule"]:
             taken = ", ".join(
                 f"{d['ts'][11:16]} ({d['compartment']}{', unverified' if d['source'] == 'unverified' else ''})"

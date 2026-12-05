@@ -1,4 +1,4 @@
-"""A clock that can be shifted, so night-time rules can be demoed during the day."""
+"""A clock that can be shifted, so the pill schedule can be demoed at any time of day."""
 from __future__ import annotations
 
 from datetime import datetime, time, timedelta
@@ -26,13 +26,6 @@ class Clock:
 
 def parse_hhmm(value: str) -> time:
     return time.fromisoformat(value)
-
-
-def in_window(t: time, start: time, end: time) -> bool:
-    """True if t is inside [start, end), handling windows that cross midnight."""
-    if start <= end:
-        return start <= t < end
-    return t >= start or t < end
 
 
 def human_duration(seconds: float) -> str:

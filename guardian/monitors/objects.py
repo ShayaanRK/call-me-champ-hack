@@ -1,4 +1,4 @@
-"""Problem 2 - lost objects: remember where each item (glasses, keys, ...) was last seen."""
+"""Lost objects: remember where each item (glasses, keys, ...) was last seen."""
 from __future__ import annotations
 
 import time
@@ -28,7 +28,7 @@ class ObjectMonitor(Monitor):
                 return name
         return describe_position(box, w, h)
 
-    def process(self, frame, persons, objects, now):
+    def process(self, frame, objects, now):
         if objects is None:
             return
         self.visible = objects

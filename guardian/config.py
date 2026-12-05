@@ -7,32 +7,6 @@ from pathlib import Path
 import yaml
 
 DEFAULT_RULES = {
-    "fall": {
-        "confirm_seconds": 6,        # lying posture must persist this long before alarming
-        "torso_angle_deg": 55,       # torso tilt from vertical that counts as lying
-        "aspect_ratio": 1.25,        # box width/height that counts as lying (when keypoints are unclear)
-        "aspect_ratio_no_hips": 2.0, # stricter when the hips cannot be seen
-        "min_kpt_conf": 0.35,
-        "escalate_seconds": 60,      # second alarm if still on the floor
-        "ignore_zones": ["bed", "sofa"],
-    },
-    "night_exit": {
-        "night_start": "22:00",
-        "night_end": "06:00",
-        "dwell_seconds": 3,          # how long someone must stand at the door
-        "left_home_minutes": 3,      # escalate if nobody is seen on any camera afterwards
-        "cooldown_minutes": 10,
-        "ai_describe": True,         # ask the vision model whether they look dressed to go out
-    },
-    "stove": {
-        "method": "color",           # color | vlm
-        "on_ratio": 0.015,           # share of "hot" (flame / glowing) pixels in the stove zone
-        "unattended_minutes": 5,
-        "repeat_minutes": 5,
-        "max_on_minutes": 90,
-        "ai_confirm": True,          # confirm with the vision model before alarming
-        "vlm_interval_seconds": 60,  # only used when method == vlm
-    },
     "pills": {
         "rows": 1,
         "cols": 7,
@@ -84,17 +58,14 @@ def load_config(path: str | Path) -> dict:
     cfg["rules"] = _merge(DEFAULT_RULES, cfg.get("rules"))
     cfg["vision"] = _merge(
         {
-            "pose_model": "yolo11n-pose.pt",
             "object_model": "yolov8s-worldv2.pt",
             "fallback_object_model": "yolo11n.pt",
-            "person_conf": 0.45,
             "imgsz": 640,
-            "rotation_check_seconds": 1.0,  # extra turned-frame pass so lying people are not missed
         },
         cfg.get("vision"),
     )
     cfg["vlm"] = _merge(
-        # short and without retries: stove alarms and pill records wait for the answer
+        # short and without retries: the pill record and its alerts wait for the answer
         {"enabled": True, "model": "claude-opus-5-5", "timeout_seconds": 20, "max_retries": 0,
          "search_timeout_seconds": 60},
         cfg.get("vlm"),

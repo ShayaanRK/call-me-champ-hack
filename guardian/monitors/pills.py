@@ -1,4 +1,4 @@
-"""Problem 1 - pills: detect the pill box being used, work out which compartment was emptied,
+"""Pills: detect the pill box being used, work out which compartment was emptied,
 log the dose, and alarm on a missed dose, a double dose or the wrong day's compartment.
 
 Pipeline:  motion in the pillbox zone -> wait until it settles -> compare BEFORE vs AFTER
@@ -81,7 +81,7 @@ class PillMonitor(Monitor):
     def layout(self) -> str:
         return f"{self.rows} row(s) x {self.cols} column(s) of compartments"
 
-    def process(self, frame, persons, objects, now):
+    def process(self, frame, objects, now):
         self._poll_ai(now)
         roi = crop(frame, self.zone("pillbox"))
         if roi.size == 0:

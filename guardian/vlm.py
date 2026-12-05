@@ -1,6 +1,5 @@
 """Vision-language checks with Claude, used where pixel rules alone are not reliable:
-which pill compartment was emptied, is the stove really on, does the person look ready
-to go outside, and a live "find my glasses" search across all cameras.
+which pill compartment was emptied, and a live "find my glasses" search across all cameras.
 
 Every call runs on a worker thread and returns a Future, so the video loop never waits.
 """
@@ -154,42 +153,6 @@ class VLM:
             "explanation to one sentence a family member can read."
         )
         return self._ask([("Image A (before):", before), ("Image B (after):", after)], prompt, schema, effort="medium")
-
-    def stove_state(self, frame: np.ndarray) -> dict | None:
-        schema = {
-            "type": "object",
-            "properties": {
-                "stove_on": {"type": "boolean"},
-                "evidence": {"type": "string"},
-                "confidence": CONFIDENCE,
-            },
-            "required": ["stove_on", "evidence", "confidence"],
-            "additionalProperties": False,
-        }
-        prompt = (
-            "This frame is from a kitchen camera; the stove or cooktop is inside the green box. "
-            "Is any burner, hob or the oven switched on? Signs include a visible flame, a glowing red "
-            "element, a lit indicator light, or a pot steaming or boiling. Give the evidence in one short sentence."
-        )
-        return self._ask([("Kitchen camera:", frame)], prompt, schema)
-
-    def exit_check(self, frame: np.ndarray) -> dict | None:
-        schema = {
-            "type": "object",
-            "properties": {
-                "appears_leaving": {"type": "boolean"},
-                "outdoor_clothing": {"type": "boolean"},
-                "description": {"type": "string"},
-            },
-            "required": ["appears_leaving", "outdoor_clothing", "description"],
-            "additionalProperties": False,
-        }
-        prompt = (
-            "This frame is from the camera that watches the front door, at night. Describe in one "
-            "sentence what the person is doing. Are they wearing outdoor clothing (coat, jacket, shoes, "
-            "hat)? Do they appear to be leaving (opening the door, holding the handle, carrying a bag)?"
-        )
-        return self._ask([("Front door camera:", frame)], prompt, schema)
 
     def find_object(self, item: str, frames: dict[str, np.ndarray]) -> dict | None:
         cams = list(frames)
