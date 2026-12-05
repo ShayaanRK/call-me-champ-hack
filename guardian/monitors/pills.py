@@ -4,9 +4,13 @@ log the dose, and alarm on a missed dose, a double dose or the wrong day's compa
 Pipeline:  motion in the pillbox zone -> wait until it settles -> compare BEFORE vs AFTER
 per compartment (fast pixel diff) -> confirm with the vision model which compartment was
 actually emptied -> log the dose and apply the rules.
+
+If the vision model is asked and fails or is not sure, the pixel reading is kept but marked
+"unverified": no reassurance is sent, and the family is asked to look at the pill box.
 """
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timedelta
 
 import cv2
@@ -16,7 +20,10 @@ from ..clock import parse_hhmm
 from ..geometry import crop, rect_px
 from .base import Monitor, draw_zone, put_label
 
+log = logging.getLogger("guardian.pills")
+
 WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+UNVERIFIED = "unverified"  # dose source when the AI check failed or was not sure
 
 
 def _norm_gray(img: np.ndarray) -> np.ndarray:
@@ -117,24 +124,37 @@ class PillMonitor(Monitor):
         snap = frame.copy()
         h, w = frame.shape[:2]
         draw_zone(snap, rect_px(self.zone("pillbox"), w, h), "PILLBOX", (0, 255, 0), 3)
-        if self.app.vlm.available:
-            fut = self.app.vlm.submit(self.app.vlm.pillbox_change, before, after, self.layout, self.labels)
-            self.pending.append((fut, local_guess, snap, now))
-        elif n > max(2, len(flat) * 0.6):
-            self.app.store.add_event(now, "pillbox_light", self.cam, "Large change across the whole pill box (lighting?) - ignored")
+        if n > max(2, len(flat) * 0.6):
+            comps = None  # the whole box changed: more likely the light than the pills
         else:
             comps = [self.labels[i] for i in np.flatnonzero(changed.flatten())] if n <= 2 else [local_guess]
+        if self.app.vlm.available:
+            fut = self.app.vlm.submit(self.app.vlm.pillbox_change, before, after, self.layout, self.labels)
+            self.pending.append((fut, local_guess, comps, snap, now))
+        elif comps is None:
+            self._ignore_lighting(now)
+        else:
             self._register_dose(comps, now, snap, "pixel-diff", f"Change seen in {', '.join(comps)}")
 
+    def _ignore_lighting(self, now) -> None:
+        self.app.store.add_event(now, "pillbox_light", self.cam, "Large change across the whole pill box (lighting?) - ignored")
+
     def _poll_ai(self, now) -> None:
-        still = []
-        for fut, guess, snap, ts in self.pending:
-            if not fut.done():
-                still.append((fut, guess, snap, ts))
-                continue
-            res = fut.result()
-            if res is None:
-                self._register_dose([guess], ts, snap, "pixel-diff", f"AI check unavailable; biggest change in {guess}")
+        # oldest first, so every dose is compared with the one before it
+        while self.pending and self.pending[0][0].done():
+            fut, guess, local, snap, ts = self.pending.pop(0)
+            try:
+                res = fut.result()
+            except Exception:
+                log.exception("Pill AI check failed")
+                res = None
+            if not res or res.get("confidence") not in ("medium", "high"):
+                why = "the AI was not sure" if res else "the AI check did not answer"
+                comps = local or ([guess] if res and res.get("dose_taken") else None)
+                if comps is None:
+                    self._ignore_lighting(ts)
+                else:
+                    self._register_dose(comps, ts, snap, UNVERIFIED, f"Change seen in {', '.join(comps)}, but {why}.")
             elif res["dose_taken"]:
                 comps = res["emptied_compartments"] or [guess]
                 self._register_dose(comps, ts, snap, "ai", res["explanation"])
@@ -142,7 +162,6 @@ class PillMonitor(Monitor):
                     self.app.alerts.notify("pill_lid", "Pill box lid left open", res["explanation"], self.cam, snap)
             else:
                 self.app.store.add_event(ts, "pillbox_no_dose", self.cam, f"Pill box opened, no pills taken (AI): {res['explanation']}")
-        self.pending = still
 
     def _register_dose(self, comps: list[str], ts: datetime, snap, source: str, details: str) -> None:
         prev = self.app.store.last_dose_before(ts)
@@ -150,19 +169,27 @@ class PillMonitor(Monitor):
         comp = ", ".join(comps)
         self.app.store.add_dose(ts, comp, self.cam, snapshot, source, details)
 
+        sure = source != UNVERIFIED
+        tag = "" if sure else " (unverified)"
+        doubt = "" if sure else f" {details} Please check the pill box."
+
         if prev and ts - datetime.fromisoformat(prev["ts"]) < self.min_gap:
             gap = (ts - datetime.fromisoformat(prev["ts"])).total_seconds() / 3600
+            both = sure and prev["source"] != UNVERIFIED
+            message = (f"Pills taken at {ts:%H:%M} from {comp}, only {gap:.1f} h after the previous dose "
+                       f"({prev['compartment']} at {prev['ts'][11:16]}).")
+            if not both:
+                message += " At least one of these two could not be confirmed. Please check the pill box."
             self.app.alerts.raise_alert(
-                "double_dose", "critical", f"Possible DOUBLE DOSE: {self.who}",
-                f"Pills taken at {ts:%H:%M} from {comp}, only {gap:.1f} h after the previous dose "
-                f"({prev['compartment']} at {prev['ts'][11:16]}).",
+                "double_dose", "critical" if both else "high",
+                f"Possible DOUBLE DOSE{'' if both else ' (unverified)'}: {self.who}", message,
                 self.cam, snap, key=f"double_dose:{ts:%Y%m%d%H%M}",
             )
             return
         if len(comps) > 1:
             self.app.alerts.raise_alert(
-                "multi_compartment", "high", f"{self.who} emptied {len(comps)} compartments",
-                f"Compartments {comp} were emptied at {ts:%H:%M} - more than one dose may have been taken.",
+                "multi_compartment", "high", f"{self.who} emptied {len(comps)} compartments{tag}",
+                f"Compartments {comp} were emptied at {ts:%H:%M} - more than one dose may have been taken.{doubt}",
                 self.cam, snap, key=f"multi:{ts:%Y%m%d%H%M}",
             )
             return
@@ -170,12 +197,18 @@ class PillMonitor(Monitor):
         days_in_label = [d for d in WEEKDAYS if d in comp.lower()]
         if self.rules.get("check_weekday") and days_in_label and today not in days_in_label:
             self.app.alerts.raise_alert(
-                "wrong_day", "high", "Pills taken from the wrong day",
-                f"{self.who} took the {comp} pills, but today is {ts:%A}.",
+                "wrong_day", "high", f"Pills taken from the wrong day{tag}",
+                f"{self.who} took the {comp} pills, but today is {ts:%A}.{doubt}",
                 self.cam, snap, key=f"wrong_day:{ts:%Y%m%d%H}",
             )
             return
-        if self.rules.get("notify_on_dose"):
+        if not sure:
+            self.app.alerts.raise_alert(
+                "pill_unverified", "high", f"Please check {self.who}'s pill box",
+                f"{details} (at {ts:%H:%M}). Look in the box before reminding them, to avoid a double dose.",
+                self.cam, snap, key=f"pill_unverified:{ts:%Y%m%d%H%M}",
+            )
+        elif self.rules.get("notify_on_dose"):
             self.app.alerts.notify("dose_taken", f"{self.who} took their pills",
                                    f"{comp} at {ts:%H:%M}. {details}", self.cam, snap, severity="ok")
 
@@ -196,6 +229,13 @@ class PillMonitor(Monitor):
                     "missed_dose", "high", f"Missed dose: {self.who}",
                     f"The {t:%H:%M} pills were not taken (checked until {deadline:%H:%M}). Please call to remind them.",
                     self.cam, None, key=f"missed:{key}",
+                )
+            elif all(d["source"] == UNVERIFIED for d in taken):
+                self.app.alerts.raise_alert(
+                    "dose_unconfirmed", "high", f"Dose not confirmed: {self.who}",
+                    f"The pill box was used at {taken[-1]['ts'][11:16]}, but Guardian could not confirm that the "
+                    f"{t:%H:%M} pills were taken. Check the box before reminding them.",
+                    self.cam, None, key=f"unconfirmed:{key}",
                 )
 
     def next_dose(self, now: datetime) -> str:

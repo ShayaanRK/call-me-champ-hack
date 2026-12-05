@@ -183,12 +183,14 @@ function render(s) {
   const rows = s.schedule.map(t => {
     const due = new Date(s.now.slice(0, 11) + t);
     const win = 60 * 60 * 1000;
-    const hit = doses.find(x => Math.abs(new Date(x.ts) - due) <= win);
+    const near = doses.filter(x => Math.abs(new Date(x.ts) - due) <= win);
+    const hit = near.find(x => x.source !== "unverified") || near[0];
+    if (hit && hit.source === "unverified") return `<li><span>${esc(t)}</span><span class="missing">? ${hm(hit.ts)} · unverified, check the box</span></li>`;
     if (hit) return `<li><span>${esc(t)}</span><span class="taken">✓ ${hm(hit.ts)} · ${esc(hit.compartment)}</span></li>`;
     return `<li><span>${esc(t)}</span><span class="${new Date(s.now) > due ? "missing" : "mon"}">${new Date(s.now) > due ? "not taken yet" : "upcoming"}</span></li>`;
   });
   const extra = doses.filter(x => !s.schedule.some(t => Math.abs(new Date(x.ts) - new Date(s.now.slice(0, 11) + t)) <= 3600000));
-  extra.forEach(x => rows.push(`<li><span>${hm(x.ts)}</span><span class="missing">extra dose · ${esc(x.compartment)}</span></li>`));
+  extra.forEach(x => rows.push(`<li><span>${hm(x.ts)}</span><span class="missing">extra dose · ${esc(x.compartment)}${x.source === "unverified" ? " (unverified)" : ""}</span></li>`));
   $("doses").innerHTML = rows.join("") || `<li class="empty">No pill schedule configured.</li>`;
 
   $("log").innerHTML = s.events.map(e => `<div><span>${hm(e.ts)}</span>${esc(e.message)}</div>`).join("");

@@ -247,7 +247,10 @@ class App:
             mons = "; ".join(f"{m['monitor']}: {m['text']}" for m in c["monitors"] if m["text"])
             lines.append(f"{'🟢' if c['online'] else '🔴'} <b>{c['name']}</b> - person last seen {seen}" + (f"\n   {mons}" if mons else ""))
         if s["schedule"]:
-            taken = ", ".join(f"{d['ts'][11:16]} ({d['compartment']})" for d in s["doses_today"]) or "none yet"
+            taken = ", ".join(
+                f"{d['ts'][11:16]} ({d['compartment']}{', unverified' if d['source'] == 'unverified' else ''})"
+                for d in s["doses_today"]
+            ) or "none yet"
             lines.append(f"💊 Doses today: {taken}. Next: {s['next_dose']}")
         open_alerts = [a for a in s["alerts"] if not a["acknowledged"]]
         lines.append(f"🔔 Unacknowledged alerts: {len(open_alerts)}")

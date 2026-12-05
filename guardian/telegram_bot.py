@@ -106,7 +106,8 @@ class TelegramBot(threading.Thread):
         elif cmd == "/pills":
             doses = app.doses_today()
             lines = [f"💊 Schedule: {', '.join(app.cfg['rules']['pills']['schedule'])}"]
-            lines += [f"✅ {d['ts'][11:16]} - {d['compartment']} ({d['source']})" for d in doses] or ["No doses recorded today."]
+            lines += [f"{'❓' if d['source'] == 'unverified' else '✅'} {d['ts'][11:16]} - {d['compartment']} ({d['source']})"
+                      for d in doses] or ["No doses recorded today."]
             self._reply(chat, "\n".join(lines))
         elif cmd == "/snap":
             shots = app.snapshot(arg or None)

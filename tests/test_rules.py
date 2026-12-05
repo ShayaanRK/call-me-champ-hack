@@ -547,6 +547,91 @@ def test_demo_config_avoids_the_stage_traps():
     assert contains(kitchen, W * 0.8, H * 0.5)
 
 
+# --------------------------------------------------------------------------- pills with the AI check
+class AnsweringVLM:
+    """Answers every pill check with `answer`; an Exception instance is raised instead."""
+    available = True
+
+    def __init__(self, answer):
+        self.answer = answer
+
+    def pillbox_change(self, *args):
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+    def submit(self, fn, *args):
+        from concurrent.futures import Future
+
+        future = Future()
+        try:
+            future.set_result(fn(*args))
+        except Exception as e:
+            future.set_exception(e)
+        return future
+
+
+def _ai_says(dose_taken, confidence, comps=("Mon",)):
+    return {"dose_taken": dose_taken, "emptied_compartments": list(comps) if dose_taken else [],
+            "lid_left_open": False, "confidence": confidence, "explanation": "x"}
+
+
+def _ai_pill_check(tmp_path, answer, emptied=(0,), when=datetime(2026, 12, 7, 8, 5)):
+    app = FakeApp(tmp_path, when)
+    app.vlm = AnsweringVLM(answer)
+    m = PillMonitor(FakeUnit(zones={"pillbox": PILL_ZONE}), app)
+    before = pillbox_frame([True] * 7)[200:260, 100:520]
+    after_frame = pillbox_frame([i not in emptied for i in range(7)])
+    m._evaluate(before, after_frame[200:260, 100:520], after_frame, when)
+    m._poll_ai(when)
+    doses = app.store.doses_between(when - timedelta(hours=1), when + timedelta(hours=1))
+    return app, m, [(d["compartment"], d["source"]) for d in doses]
+
+
+@pytest.mark.parametrize("answer", [
+    None,                        # no answer (timeout, offline)
+    RuntimeError("broken"),      # the check itself crashed
+    _ai_says(True, "low"),
+    _ai_says(False, "low"),      # an unsure "no" must not hide a possible dose
+])
+def test_failed_or_unsure_ai_check_is_unverified(tmp_path, answer):
+    app, m, doses = _ai_pill_check(tmp_path, answer)
+    assert doses == [("Mon", "unverified")]
+    assert app.alerts.kinds() == ["pill_unverified"]  # no "took their pills" reassurance
+    assert m.pending == []
+
+
+def test_confident_ai_answers_are_trusted(tmp_path):
+    app, _, doses = _ai_pill_check(tmp_path / "yes", _ai_says(True, "high"))
+    assert doses == [("Mon", "ai")] and app.alerts.kinds() == ["dose_taken"]
+    app, _, doses = _ai_pill_check(tmp_path / "no", _ai_says(False, "medium"))
+    assert doses == [] and app.alerts.sent == []
+
+
+def test_unverified_dose_asks_to_check_the_box_instead_of_missed(tmp_path):
+    app, m, _ = _ai_pill_check(tmp_path, None, when=datetime(2026, 12, 7, 7, 55))
+    m.tick(datetime(2026, 12, 7, 7, 56))
+    m.tick(datetime(2026, 12, 7, 9, 1))
+    assert "dose_unconfirmed" in app.alerts.kinds()
+    assert "missed_dose" not in app.alerts.kinds()
+
+
+def test_ai_failure_keeps_the_local_safety_checks(tmp_path):
+    app, _, doses = _ai_pill_check(tmp_path / "two", None, emptied=(0, 1))
+    assert doses == [("Mon, Tue", "unverified")]
+    assert app.alerts.kinds() == ["multi_compartment"]
+    assert "(unverified)" in app.alerts.sent[0][2]
+    app, _, doses = _ai_pill_check(tmp_path / "all", None, emptied=tuple(range(7)))
+    assert doses == [] and app.alerts.sent == []  # whole box changed: treated as lighting
+
+
+def test_double_dose_with_an_unverified_dose_is_still_reported(tmp_path):
+    app, m, _ = _ai_pill_check(tmp_path, None)
+    m._register_dose(["Mon"], datetime(2026, 12, 7, 8, 30), blank(), "ai", "seen")
+    kind, severity, title, _message = app.alerts.sent[-1]
+    assert (kind, severity) == ("double_dose", "high") and "(unverified)" in title
+
+
 # --------------------------------------------------------------------------- dashboard
 def test_dashboard_never_serves_database_and_ack_needs_header(tmp_path):
     from guardian.dashboard import create_server
