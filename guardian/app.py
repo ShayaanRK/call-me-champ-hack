@@ -17,6 +17,7 @@ from .monitors.base import Monitor, put_label
 from .store import Store
 from .vision import SKELETON, Vision
 from .vlm import VLM
+from .watchdog import CameraWatchdog
 
 log = logging.getLogger("guardian")
 
@@ -72,10 +73,12 @@ class App:
 
         need_objects = any(u.needs_objects for u in self.units)
         self.vision = Vision(cfg["vision"], cfg["rules"]["objects"]["items"], need_objects)
+        self.watchdog = CameraWatchdog(self.alerts, cfg["camera_offline_seconds"], time.time())
         self.thread = threading.Thread(target=self._loop, daemon=True, name="pipeline")
 
     # ---------------------------------------------------------------- lifecycle
     def start(self) -> None:
+        self.watchdog.started = time.time()  # model loading must not count against the cameras
         for u in self.units:
             u.stream.start()
         self.thread.start()
@@ -111,6 +114,10 @@ class App:
                 except Exception:
                     log.exception("Processing failed on camera %s", unit.id)
             for unit in self.units:
+                try:
+                    self.watchdog.check(unit, unit.stream.latest()[1], unit.stream.finished, time.time())
+                except Exception:
+                    log.exception("Camera check failed on %s", unit.id)
                 for m in unit.monitors:
                     try:
                         m.tick(now)
@@ -189,7 +196,8 @@ class App:
         """Ask the vision model to look for an item in the current frame of every camera."""
         if not self.vlm.available:
             return None
-        frames = {u.name: u.raw for u in self.units if u.raw is not None}
+        # an offline camera still holds its last frame, which must not be reported as "now"
+        frames = {u.name: u.raw for u in self.units if u.raw is not None and u.online}
         if not frames:
             return None
         return self.vlm.find_object(item, frames)
@@ -197,7 +205,7 @@ class App:
     def snapshot(self, cam: str | None = None) -> list[tuple[str, bytes]]:
         out = []
         for u in self.units:
-            if u.jpeg and (cam is None or cam.lower() in (u.id.lower(), u.name.lower())):
+            if u.jpeg and u.online and (cam is None or cam.lower() in (u.id.lower(), u.name.lower())):
                 out.append((u.name, u.jpeg))
         return out
 

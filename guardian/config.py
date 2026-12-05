@@ -79,6 +79,7 @@ def load_config(path: str | Path) -> dict:
     cfg.setdefault("caregiver_name", "")
     cfg.setdefault("data_dir", "data")
     cfg.setdefault("process_fps", 4)
+    cfg.setdefault("camera_offline_seconds", 30)  # alarm when a camera sends nothing for this long
     cfg.setdefault("cameras", [])
     cfg["rules"] = _merge(DEFAULT_RULES, cfg.get("rules"))
     cfg["vision"] = _merge(

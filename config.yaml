@@ -5,6 +5,7 @@
 patient_name: Mom
 data_dir: data
 process_fps: 4            # analysed frames per second per camera (CPU: 3-5 is plenty)
+camera_offline_seconds: 30  # alarm when a camera sends no picture for this long (0 = off)
 
 cameras:
   - id: kitchen

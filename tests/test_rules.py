@@ -369,6 +369,49 @@ def test_dose_dated_later_neither_causes_nor_hides_a_double_dose(tmp_path):
     assert "double_dose" in app.alerts.kinds()
 
 
+# --------------------------------------------------------------------------- camera watchdog
+def test_dead_camera_raises_one_alarm_and_reports_recovery(tmp_path):
+    from guardian.watchdog import CameraWatchdog
+
+    alerts, unit = FakeAlerts(), FakeUnit()
+    dog = CameraWatchdog(alerts, 30, started=1000.0)
+    dog.check(unit, 1010.0, False, 1039.0)  # 29 s without a frame: still fine
+    assert alerts.sent == []
+    for t in (1040.0, 1041.0, 1200.0):
+        dog.check(unit, 1010.0, False, t)
+    assert alerts.kinds() == ["camera_offline"]
+    dog.check(unit, 1201.0, False, 1201.5)
+    assert alerts.kinds() == ["camera_offline", "camera_back"]
+    dog.check(unit, 1201.0, False, 1240.0)  # dies again: a new alarm
+    assert alerts.kinds()[-1] == "camera_offline"
+
+
+def test_camera_that_never_connects_alarms_and_finished_files_do_not():
+    from guardian.watchdog import CameraWatchdog
+
+    alerts = FakeAlerts()
+    dog = CameraWatchdog(alerts, 30, started=1000.0)
+    dog.check(FakeUnit(), 0.0, True, 5000.0)   # a video file that was played once
+    assert alerts.sent == []
+    dog.check(FakeUnit(), 0.0, False, 1031.0)  # never delivered anything
+    assert alerts.kinds() == ["camera_offline"]
+
+
+def test_stale_frames_are_not_shown_or_searched_as_live():
+    from types import SimpleNamespace
+
+    from guardian.app import App
+
+    live = SimpleNamespace(id="a", name="Hall", jpeg=b"1", raw=blank(), online=True)
+    dead = SimpleNamespace(id="b", name="Bedroom", jpeg=b"2", raw=blank(), online=False)
+    searched = {}
+    vlm = SimpleNamespace(available=True, find_object=lambda item, frames: searched.update(frames))
+    fake = SimpleNamespace(units=[live, dead], vlm=vlm)
+    assert [name for name, _ in App.snapshot(fake)] == ["Hall"]
+    App.find_live(fake, "keys")
+    assert list(searched) == ["Hall"]
+
+
 # --------------------------------------------------------------------------- demo config
 def test_demo_config_avoids_the_stage_traps():
     from guardian.config import load_config
