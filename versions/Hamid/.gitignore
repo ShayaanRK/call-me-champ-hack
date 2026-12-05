@@ -1,0 +1,7 @@
+.venv/
+data/
+data_demo/
+weights/
+*.pt
+__pycache__/
+.pytest_cache/
