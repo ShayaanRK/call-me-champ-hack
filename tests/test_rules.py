@@ -394,6 +394,15 @@ def test_dashboard_never_serves_database_and_ack_needs_header(tmp_path):
     assert client.get("/").status_code == 200
 
 
+def test_dashboard_search_does_not_send_pictures_to_the_ai_by_itself():
+    from guardian.dashboard import WEB_DIR
+
+    page = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+    search = page[page.index("async function find()"):page.index("async function askAi(")]
+    assert "/api/where" in search and "/api/find" not in search
+    assert 'id="askAi"' in search  # the AI is only asked from this button
+
+
 # --------------------------------------------------------------------------- objects
 def test_object_last_seen_with_place(tmp_path):
     t0 = datetime(2026, 12, 5, 10, 0, 0)

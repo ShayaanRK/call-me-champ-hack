@@ -49,6 +49,9 @@
   .item img { width: 100%; height: 90px; object-fit: cover; display: block; background: #ddd; }
   .item div { padding: 6px 8px; }
   .result { margin-top: 10px; font-size: 14px; padding: 8px 10px; border-radius: 6px; background: #eef3fb; display: none; }
+  .result img { width: 100%; border-radius: 4px; margin-top: 6px; display: block; cursor: zoom-in; }
+  .result button { margin-top: 8px; }
+  .result .note { font-size: 12px; color: var(--muted); margin-top: 4px; }
   .doses { list-style: none; margin: 0; padding: 0; }
   .doses li { padding: 6px 0; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; font-size: 14px; }
   .doses li:last-child { border: 0; }
@@ -106,6 +109,7 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const hm = (iso) => iso ? iso.slice(11, 16) : "";
 let camsBuilt = false, seenAlertIds = null, soundOn = false, audioCtx = null;
+let aiOn = false, findRun = 0;
 
 function beep() {
   if (!soundOn) return;
@@ -135,6 +139,7 @@ function render(s) {
   const d = new Date(s.now);
   $("clock").textContent = d.toLocaleString([], {weekday: "short", hour: "2-digit", minute: "2-digit", second: "2-digit"}) + (s.clock_shifted ? " (demo time)" : "");
   $("clock").className = "chip" + (s.clock_shifted ? " warn" : "");
+  aiOn = s.ai_checks;
   $("ai").textContent = s.ai_checks ? "AI checks on" : "AI checks off";
   $("ai").className = "chip " + (s.ai_checks ? "ok" : "warn");
   $("objb").textContent = "objects: " + s.object_backend;
@@ -190,21 +195,38 @@ async function refresh() {
   try { render(await (await fetch("/api/state")).json()); } catch (e) { console.warn(e); }
 }
 
+// Searching only reads saved sightings. Camera pictures go to the AI only when "Look now" is pressed.
 async function find() {
   const item = $("findInput").value.trim();
   if (!item) return;
+  const run = ++findRun;
   const box = $("findResult");
   box.style.display = "block";
-  const last = await (await fetch("/api/where?item=" + encodeURIComponent(item))).json();
-  let html = last ? `Last seen <b>${esc(hm(last.ts))}</b> in the <b>${esc(last.camera)}</b>, ${esc(last.place)}.` : `No record of "${esc(item)}" yet.`;
-  box.innerHTML = html + "<br><i>Asking the AI to look at all cameras now...</i>";
+  let last;
+  try { last = await (await fetch("/api/where?item=" + encodeURIComponent(item))).json(); }
+  catch (e) { box.textContent = "Search failed. Is Guardian still running?"; return; }
+  if (run !== findRun) return;
+  const saved = last
+    ? `<b>${esc(last.item)}</b> last seen ${esc(last.ts.replace("T", " ").slice(5, 16))} in the <b>${esc(last.camera)}</b>, ${esc(last.place)}.`
+      + (last.snapshot ? `<img src="/media/${esc(last.snapshot)}?t=${encodeURIComponent(last.ts)}" alt="${esc(last.item)}" onclick="zoom(this.src)">` : "")
+    : `No saved sighting of "${esc(item)}" yet.`;
+  box.innerHTML = saved + (aiOn
+    ? `<button id="askAi">Look now with AI</button><div class="note">Sends a current picture from every camera to Claude, a cloud service.</div>`
+    : `<div class="note">AI search is off, so only saved sightings are shown.</div>`);
+  if (aiOn) $("askAi").onclick = () => askAi(item, saved, run);
+}
+
+async function askAi(item, saved, run) {
+  const box = $("findResult");
+  box.innerHTML = saved + `<div class="note">Looking at all cameras...</div>`;
+  let answer;
   try {
     const res = await (await fetch("/api/find", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({item})})).json();
-    if (!res) html += "<br>AI search unavailable.";
-    else if (res.found) html += `<br>🔎 AI sees it now in the <b>${esc(res.camera)}</b>: ${esc(res.location_description)} (${esc(res.confidence)} confidence)`;
-    else html += `<br>AI cannot see it on any camera right now.`;
-  } catch (e) { html += "<br>AI search failed."; }
-  box.innerHTML = html;
+    if (!res) answer = "AI search unavailable.";
+    else if (res.found) answer = `🔎 AI sees it now in the <b>${esc(res.camera)}</b>: ${esc(res.location_description)} (${esc(res.confidence)} confidence)`;
+    else answer = "AI cannot see it on any camera right now.";
+  } catch (e) { answer = "AI search failed."; }
+  if (run === findRun) box.innerHTML = saved + `<div class="note">${answer}</div>`;
 }
 $("findBtn").onclick = find;
 $("findInput").onkeydown = (e) => { if (e.key === "Enter") find(); };
