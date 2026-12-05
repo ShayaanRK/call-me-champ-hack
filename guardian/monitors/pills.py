@@ -145,7 +145,7 @@ class PillMonitor(Monitor):
         self.pending = still
 
     def _register_dose(self, comps: list[str], ts: datetime, snap, source: str, details: str) -> None:
-        prev = self.app.store.last_dose()
+        prev = self.app.store.last_dose_before(ts)
         snapshot = self.app.alerts.save_snapshot(snap, "dose")
         comp = ", ".join(comps)
         self.app.store.add_dose(ts, comp, self.cam, snapshot, source, details)

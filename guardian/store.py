@@ -74,8 +74,11 @@ class Store:
             (start.isoformat(timespec="seconds"), end.isoformat(timespec="seconds")),
         )
 
-    def last_dose(self) -> dict | None:
-        rows = self._all("SELECT * FROM doses ORDER BY ts DESC LIMIT 1")
+    def last_dose_before(self, ts: datetime) -> dict | None:
+        """The latest dose at or before `ts`. Rows dated later (a rehearsal with --fake-time, or a
+        clock that was corrected) are ignored."""
+        rows = self._all("SELECT * FROM doses WHERE ts <= ? ORDER BY ts DESC LIMIT 1",
+                         (ts.isoformat(timespec="seconds"),))
         return rows[0] if rows else None
 
     # object sightings

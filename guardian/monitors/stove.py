@@ -167,3 +167,6 @@ class StoveMonitor(Monitor):
         rpx = rect_px(self.zone("stove"), w, h)
         color = (0, 0, 255) if self.on else (0, 200, 0)
         draw_zone(frame, rpx, f"stove: {self.status_text}", color)
+        kitchen = self.unit.cfg["zones"].get("kitchen")
+        if kitchen:  # shows where a person counts as watching the stove
+            draw_zone(frame, rect_px(kitchen, w, h), "kitchen", (170, 170, 170), 1)

@@ -357,6 +357,30 @@ def test_missed_dose(tmp_path):
     assert len(app.alerts.sent) == n  # only once
 
 
+def test_dose_dated_later_neither_causes_nor_hides_a_double_dose(tmp_path):
+    night = datetime(2026, 12, 7, 2, 55)
+    app = FakeApp(tmp_path, night)
+    m = PillMonitor(FakeUnit(zones={"pillbox": PILL_ZONE}), app)
+    # a daytime rehearsal left a dose that is "in the future" for a --fake-time 02:55 run
+    app.store.add_dose(night.replace(hour=14), "Mon", "cam", None, "pixel-diff", "rehearsal")
+    m._register_dose(["Mon"], night, blank(), "pixel-diff", "first dose tonight")
+    assert "double_dose" not in app.alerts.kinds()
+    m._register_dose(["Mon"], night + timedelta(minutes=3), blank(), "pixel-diff", "again")
+    assert "double_dose" in app.alerts.kinds()
+
+
+# --------------------------------------------------------------------------- demo config
+def test_demo_config_avoids_the_stage_traps():
+    from guardian.config import load_config
+    from guardian.geometry import contains, rect_px
+
+    cfg = load_config(Path(__file__).resolve().parents[1] / "config.demo.yaml")
+    assert cfg["rules"]["stove"]["ai_confirm"] is False
+    kitchen = rect_px(cfg["cameras"][0]["zones"]["kitchen"], W, H)
+    assert not contains(kitchen, W * 0.45, H * 0.5)  # a presenter in the middle is not "at the stove"
+    assert contains(kitchen, W * 0.8, H * 0.5)
+
+
 # --------------------------------------------------------------------------- dashboard
 def test_dashboard_never_serves_database_and_ack_needs_header(tmp_path):
     from guardian.dashboard import create_server

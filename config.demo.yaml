@@ -4,6 +4,8 @@
 #
 # Layout of the webcam view used by the zones below:
 #   left 30%   = "door"   (walk into it at night -> night alarm)
+#   right 38%  = "kitchen" (a person standing here counts as watching the stove; step left of it to
+#                leave the stove unattended)
 #   bottom-right = "stove" (hold something bright orange/red there, or a lit phone flashlight behind orange paper)
 #   bottom-middle = "pillbox" (a 7-compartment pill box on the desk)
 # Lie down / bend sideways in front of the camera for the fall rule.
@@ -20,6 +22,7 @@ cameras:
     zones:
       door:    [0.00, 0.00, 0.30, 1.00]
       stove:   [0.72, 0.62, 0.98, 0.98]
+      kitchen: [0.62, 0.00, 1.00, 1.00]
       pillbox: [0.33, 0.72, 0.68, 0.95]
     places:
       desk: [0.30, 0.60, 1.00, 1.00]
@@ -34,6 +37,7 @@ rules:
   stove:
     unattended_minutes: 0.3   # 18 seconds for the demo
     repeat_minutes: 1
+    ai_confirm: false         # the demo "stove" is orange paper, which the AI would rightly reject
   night_exit:
     dwell_seconds: 2
     left_home_minutes: 1
