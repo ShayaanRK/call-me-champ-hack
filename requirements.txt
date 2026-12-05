@@ -1,0 +1,10 @@
+opencv-python>=4.9
+ultralytics>=8.3
+# needed by the open-vocabulary object detector (glasses, keys, ...); requires git
+clip @ git+https://github.com/ultralytics/CLIP.git
+numpy>=1.26
+anthropic>=0.70
+flask>=3.0
+pyyaml>=6.0
+requests>=2.31
+pytest>=8.0

@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guardian - Home Safety</title>
+<style>
+  :root {
+    --bg: #f4f2ee; --panel: #ffffff; --ink: #1f2328; --muted: #6b6f76; --line: #e4e1da;
+    --red: #c62828; --red-bg: #fdecea; --amber: #a15c00; --amber-bg: #fff4e0;
+    --green: #2e7d32; --green-bg: #e8f5e9; --blue: #1d5fbf;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+  header { display: flex; align-items: center; gap: 16px; padding: 14px 24px; background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+  header h1 { font-size: 18px; margin: 0; }
+  header .who { color: var(--muted); }
+  header .spacer { flex: 1; }
+  .chip { font-size: 12px; padding: 3px 10px; border-radius: 999px; background: #eee; color: var(--muted); white-space: nowrap; }
+  .chip.ok { background: var(--green-bg); color: var(--green); }
+  .chip.warn { background: var(--amber-bg); color: var(--amber); }
+  #banner { display: none; padding: 14px 24px; background: var(--red); color: #fff; font-weight: 600; font-size: 16px; }
+  #banner button { margin-left: 12px; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 20px; padding: 20px 24px; }
+  @media (max-width: 1100px) { main { grid-template-columns: 1fr; } }
+  .cams { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; align-content: start; }
+  .cam { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .cam img { width: 100%; display: block; background: #222; aspect-ratio: 16/9; object-fit: contain; }
+  .cam .meta { padding: 10px 12px; font-size: 13px; }
+  .cam .meta b { font-size: 14px; }
+  .cam .mon { color: var(--muted); }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--red); }
+  .dot.on { background: var(--green); }
+  section.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin-bottom: 16px; }
+  section.card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 10px; }
+  .alert { border-left: 4px solid var(--amber); background: var(--amber-bg); padding: 8px 10px; border-radius: 6px; margin-bottom: 8px; }
+  .alert.critical { border-color: var(--red); background: var(--red-bg); }
+  .alert.acked { opacity: .55; }
+  .alert .t { font-weight: 600; }
+  .alert .m { font-size: 13px; }
+  .alert .f { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .alert img { width: 100%; border-radius: 4px; margin-top: 6px; cursor: zoom-in; }
+  button { font: inherit; font-size: 13px; padding: 4px 12px; border-radius: 6px; border: 1px solid var(--line); background: #fff; cursor: pointer; }
+  button.primary { background: var(--blue); color: #fff; border-color: var(--blue); }
+  .find { display: flex; gap: 8px; }
+  .find input { flex: 1; font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; }
+  .items { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+  .item { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; font-size: 12px; }
+  .item img { width: 100%; height: 90px; object-fit: cover; display: block; background: #ddd; }
+  .item div { padding: 6px 8px; }
+  .result { margin-top: 10px; font-size: 14px; padding: 8px 10px; border-radius: 6px; background: #eef3fb; display: none; }
+  .doses { list-style: none; margin: 0; padding: 0; }
+  .doses li { padding: 6px 0; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; font-size: 14px; }
+  .doses li:last-child { border: 0; }
+  .missing { color: var(--amber); }
+  .taken { color: var(--green); }
+  .log { max-height: 260px; overflow: auto; font-size: 12.5px; }
+  .log div { padding: 3px 0; border-bottom: 1px dashed var(--line); }
+  .log span { color: var(--muted); margin-right: 6px; font-variant-numeric: tabular-nums; }
+  #zoom { position: fixed; inset: 0; background: rgba(0,0,0,.8); display: none; align-items: center; justify-content: center; z-index: 10; }
+  #zoom img { max-width: 92vw; max-height: 92vh; }
+  .empty { color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Guardian</h1>
+  <span class="who" id="who"></span>
+  <span class="spacer"></span>
+  <span class="chip" id="clock"></span>
+  <span class="chip" id="ai"></span>
+  <span class="chip" id="objb"></span>
+  <button id="sound">Enable sound</button>
+</header>
+<div id="banner"><span id="bannerText"></span><button id="bannerAck">Acknowledge</button></div>
+<main>
+  <div class="cams" id="cams"></div>
+  <aside>
+    <section class="card">
+      <h2>Alerts</h2>
+      <div id="alerts"></div>
+    </section>
+    <section class="card">
+      <h2>Where is...?</h2>
+      <div class="find">
+        <input id="findInput" placeholder="glasses, keys, wallet..." />
+        <button class="primary" id="findBtn">Search</button>
+      </div>
+      <div class="result" id="findResult"></div>
+      <div class="items" id="items"></div>
+    </section>
+    <section class="card">
+      <h2>Pills today</h2>
+      <ul class="doses" id="doses"></ul>
+    </section>
+    <section class="card">
+      <h2>Activity</h2>
+      <div class="log" id="log"></div>
+    </section>
+  </aside>
+</main>
+<div id="zoom"><img alt=""></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const hm = (iso) => iso ? iso.slice(11, 16) : "";
+let camsBuilt = false, seenAlertIds = null, soundOn = false, audioCtx = null;
+
+function beep() {
+  if (!soundOn) return;
+  audioCtx = audioCtx || new AudioContext();
+  [0, 0.35, 0.7].forEach(t => {
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.frequency.value = 880; o.connect(g); g.connect(audioCtx.destination);
+    g.gain.setValueAtTime(0.25, audioCtx.currentTime + t);
+    o.start(audioCtx.currentTime + t); o.stop(audioCtx.currentTime + t + 0.2);
+  });
+}
+$("sound").onclick = () => { soundOn = !soundOn; $("sound").textContent = soundOn ? "Sound on" : "Enable sound"; if (soundOn) beep(); };
+
+function buildCams(cams) {
+  $("cams").innerHTML = cams.map(c => `
+    <div class="cam">
+      <img src="/stream/${encodeURIComponent(c.id)}" alt="${esc(c.name)} camera">
+      <div class="meta" id="meta-${esc(c.id)}"></div>
+    </div>`).join("");
+  camsBuilt = true;
+}
+
+function ack(id) { fetch(`/api/alerts/${id}/ack`, {method: "POST", headers: {"X-Guardian": "1"}}).then(refresh); }
+
+function render(s) {
+  $("who").textContent = `watching over ${s.patient}`;
+  const d = new Date(s.now);
+  $("clock").textContent = d.toLocaleString([], {weekday: "short", hour: "2-digit", minute: "2-digit", second: "2-digit"}) + (s.clock_shifted ? " (demo time)" : "");
+  $("clock").className = "chip" + (s.clock_shifted ? " warn" : "");
+  $("ai").textContent = s.ai_checks ? "AI checks on" : "AI checks off";
+  $("ai").className = "chip " + (s.ai_checks ? "ok" : "warn");
+  $("objb").textContent = "objects: " + s.object_backend;
+
+  if (!camsBuilt) buildCams(s.cameras);
+  for (const c of s.cameras) {
+    const el = $("meta-" + c.id);
+    if (!el) continue;
+    el.innerHTML = `<b><span class="dot ${c.online ? "on" : ""}"></span>${esc(c.name)}</b>
+      &nbsp;<span class="mon">${c.online ? c.fps + " fps" : "offline"} · ${c.persons} person(s) · last seen ${hm(c.last_person_seen) || "-"}</span>
+      ${c.monitors.map(m => `<div class="mon">${esc(m.monitor)}: ${esc(m.text)}</div>`).join("")}`;
+  }
+
+  const open = s.alerts.filter(a => !a.acknowledged);
+  const ids = new Set(s.alerts.map(a => a.id));
+  if (seenAlertIds && s.alerts.some(a => !seenAlertIds.has(a.id) && a.severity === "critical")) beep();
+  seenAlertIds = ids;
+  const top = open.find(a => a.severity === "critical");
+  $("banner").style.display = top ? "block" : "none";
+  if (top) { $("bannerText").textContent = `${hm(top.ts)} - ${top.title}`; $("bannerAck").onclick = () => ack(top.id); }
+
+  $("alerts").innerHTML = s.alerts.length ? s.alerts.slice(0, 12).map(a => `
+    <div class="alert ${a.severity} ${a.acknowledged ? "acked" : ""}">
+      <div class="t">${esc(a.title)}</div>
+      <div class="m">${esc(a.message)}</div>
+      ${a.snapshot ? `<img src="/media/${esc(a.snapshot)}" alt="alert snapshot" onclick="zoom(this.src)">` : ""}
+      <div class="f"><span>${esc(a.ts.replace("T", " ").slice(5, 16))} · ${esc(a.camera || "")}</span>
+      ${a.acknowledged ? "<span>acknowledged</span>" : `<button onclick="ack(${a.id})">Acknowledge</button>`}</div>
+    </div>`).join("") : `<div class="empty">No alerts. All quiet.</div>`;
+
+  $("items").innerHTML = s.last_seen.length ? s.last_seen.map(r => `
+    <div class="item">
+      ${r.snapshot ? `<img src="/media/${esc(r.snapshot)}?t=${encodeURIComponent(r.ts)}" alt="${esc(r.item)}" onclick="zoom(this.src)">` : ""}
+      <div><b>${esc(r.item)}</b><br>${esc(r.camera)}, ${esc(r.place)}<br><span class="mon">${esc(r.ts.replace("T", " ").slice(5, 16))}</span></div>
+    </div>`).join("") : `<div class="empty">No items seen yet.</div>`;
+
+  const doses = s.doses_today;
+  const rows = s.schedule.map(t => {
+    const due = new Date(s.now.slice(0, 11) + t);
+    const win = 60 * 60 * 1000;
+    const hit = doses.find(x => Math.abs(new Date(x.ts) - due) <= win);
+    if (hit) return `<li><span>${esc(t)}</span><span class="taken">✓ ${hm(hit.ts)} · ${esc(hit.compartment)}</span></li>`;
+    return `<li><span>${esc(t)}</span><span class="${new Date(s.now) > due ? "missing" : "mon"}">${new Date(s.now) > due ? "not taken yet" : "upcoming"}</span></li>`;
+  });
+  const extra = doses.filter(x => !s.schedule.some(t => Math.abs(new Date(x.ts) - new Date(s.now.slice(0, 11) + t)) <= 3600000));
+  extra.forEach(x => rows.push(`<li><span>${hm(x.ts)}</span><span class="missing">extra dose · ${esc(x.compartment)}</span></li>`));
+  $("doses").innerHTML = rows.join("") || `<li class="empty">No pill schedule configured.</li>`;
+
+  $("log").innerHTML = s.events.map(e => `<div><span>${hm(e.ts)}</span>${esc(e.message)}</div>`).join("");
+}
+
+async function refresh() {
+  try { render(await (await fetch("/api/state")).json()); } catch (e) { console.warn(e); }
+}
+
+async function find() {
+  const item = $("findInput").value.trim();
+  if (!item) return;
+  const box = $("findResult");
+  box.style.display = "block";
+  const last = await (await fetch("/api/where?item=" + encodeURIComponent(item))).json();
+  let html = last ? `Last seen <b>${esc(hm(last.ts))}</b> in the <b>${esc(last.camera)}</b>, ${esc(last.place)}.` : `No record of "${esc(item)}" yet.`;
+  box.innerHTML = html + "<br><i>Asking the AI to look at all cameras now...</i>";
+  try {
+    const res = await (await fetch("/api/find", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({item})})).json();
+    if (!res) html += "<br>AI search unavailable.";
+    else if (res.found) html += `<br>🔎 AI sees it now in the <b>${esc(res.camera)}</b>: ${esc(res.location_description)} (${esc(res.confidence)} confidence)`;
+    else html += `<br>AI cannot see it on any camera right now.`;
+  } catch (e) { html += "<br>AI search failed."; }
+  box.innerHTML = html;
+}
+$("findBtn").onclick = find;
+$("findInput").onkeydown = (e) => { if (e.key === "Enter") find(); };
+
+function zoom(src) { $("zoom").querySelector("img").src = src; $("zoom").style.display = "flex"; }
+$("zoom").onclick = () => $("zoom").style.display = "none";
+
+refresh();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>

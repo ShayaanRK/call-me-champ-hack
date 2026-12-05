@@ -1,0 +1,56 @@
+# Demo: one laptop webcam runs all five rules at once.
+#   python main.py --config config.demo.yaml                     # daytime
+#   python main.py --config config.demo.yaml --fake-time 02:55   # night-door rule active
+#
+# Layout of the webcam view used by the zones below:
+#   left 30%   = "door"   (walk into it at night -> night alarm)
+#   bottom-right = "stove" (hold something bright orange/red there, or a lit phone flashlight behind orange paper)
+#   bottom-middle = "pillbox" (a 7-compartment pill box on the desk)
+# Lie down / bend sideways in front of the camera for the fall rule.
+
+patient_name: Mom
+data_dir: data_demo
+process_fps: 5
+
+cameras:
+  - id: demo
+    name: Demo room
+    source: 0
+    monitors: [fall, night_exit, stove, pills, objects]
+    zones:
+      door:    [0.00, 0.00, 0.30, 1.00]
+      stove:   [0.72, 0.62, 0.98, 0.98]
+      pillbox: [0.33, 0.72, 0.68, 0.95]
+    places:
+      desk: [0.30, 0.60, 1.00, 1.00]
+
+rules:
+  pills:
+    rows: 1
+    cols: 7
+    col_labels: [Mon, Tue, Wed, Thu, Fri, Sat, Sun]
+    schedule: ["08:00", "20:00"]
+    min_hours_between_doses: 4
+  stove:
+    unattended_minutes: 0.3   # 18 seconds for the demo
+    repeat_minutes: 1
+  night_exit:
+    dwell_seconds: 2
+    left_home_minutes: 1
+    cooldown_minutes: 1
+  fall:
+    confirm_seconds: 4
+    escalate_seconds: 30
+
+vlm:
+  enabled: true
+
+alerts:
+  default_cooldown_minutes: 1
+  telegram:
+    bot_token: ""
+    chat_id: ""
+
+dashboard:
+  host: 127.0.0.1
+  port: 8000
