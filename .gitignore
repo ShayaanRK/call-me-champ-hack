@@ -4,4 +4,15 @@ data_demo/
 weights/
 *.pt
 __pycache__/
+*.pyc
 .pytest_cache/
+.env
+bench/clips/
+bench/**/*.mp4
+bench/**/*.mov
+bench/**/*.avi
+bench/**/*.mkv
+bench/**/*.webm
+bench/**/*.jpg
+bench/**/*.jpeg
+bench/**/*.png
