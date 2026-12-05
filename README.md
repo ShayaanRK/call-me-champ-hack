@@ -6,6 +6,10 @@ Repo for Token Mafia's submission for the hackathon.
 Guardian watches the home cameras, recognises five dangerous situations with computer vision,
 and alerts the family on their phone (Telegram or ntfy), with a photo of what it saw.
 
+The detection models and alarm rules run on the home computer. An optional second opinion from Claude
+(a cloud AI) is used for some checks; see [Where data goes](#where-data-goes) for exactly what leaves the house.
+The pitch, a worked example and a comparison with existing products are in [PITCH.md](PITCH.md).
+
 | # | Problem | What the camera sees | How Guardian detects it | Alert |
 |---|---------|----------------------|-------------------------|-------|
 | 1 | Forgetting pills (missed or double dose) | The pill box being opened and which compartment was emptied | Motion in the pill box zone, then a per-compartment before/after pixel comparison, confirmed by Claude vision | Dose taken ✅, **missed dose**, **double dose**, **wrong day's compartment**, several compartments emptied |
@@ -29,10 +33,23 @@ Dashboard (Flask)  : live annotated streams, alerts, pills today, where-is searc
 Telegram bot       : /status /where /find /pills /snap /alerts
 ```
 
-Fast pixel rules run on every frame, on the CPU. Claude is called only when a rule fires
-(a few calls a day), so cost stays low and nothing depends on the AI being reachable.
-If Claude is unavailable, the five alarm rules still work on their own; only the live `/find` search and the
-"dressed to go out" description need it, and `method: vlm` for the stove.
+The YOLO models and the pixel rules run locally on every analysed frame. Claude is called only in these cases:
+
+| When | What is sent | How often |
+|------|--------------|-----------|
+| The pill box was touched and a compartment changed | Two crops of the pill box (before and after) | Each time the box is used |
+| The stove looks on and nobody is in the kitchen (`ai_confirm: true`, the default) | One kitchen frame | Before each stove alarm |
+| `rules.stove.method: vlm` | One kitchen frame | Every 60 s while running |
+| Someone stands at the door at night (`ai_describe: true`, the default) | One door frame | Once per night alert |
+| A `/find` on Telegram, or a search on the dashboard | The current frame of **every** camera | Each search |
+
+With the default `method: color` stove rule, that is a handful of calls on a normal day. We have **not measured
+the cost** per call yet (Shayaan's benchmark will add it to `bench/RESULTS.md`). With `method: vlm` it is about
+1,440 calls a day per stove, so we do not recommend it for the demo.
+
+If Claude is unreachable or not configured, the five alarm rules still work on their own: the pill rule falls
+back to the pixel comparison, and the stove and door alarms are sent without the AI's comment. Only the live
+`/find` search and the "dressed to go out" description need it. Set `vlm.enabled: false` to keep every image in the house.
 
 ## Setup (Windows)
 
@@ -40,6 +57,9 @@ If Claude is unavailable, the five alarm rules still work on their own; only the
 python -m venv .venv --system-site-packages
 .\.venv\Scripts\pip install -r requirements.txt
 ```
+
+This installs the CPU version of PyTorch, which is what the README assumes. To use an NVIDIA GPU, first install
+the CUDA build of `torch` and `torchvision` with the command from https://pytorch.org, then run the line above.
 
 `git` must be installed (for the CLIP package). The first run downloads the YOLO weights (~35 MB) and the
 CLIP model used to detect glasses, keys and so on (~340 MB), once.
@@ -100,7 +120,9 @@ Any other name goes under `places:` and is used in answers like "glasses last se
 - `rules.stove.on_ratio`: the dashboard shows `heat 0.004/0.015` on the stove zone. Note the value with the stove on and with it off, and set the threshold between them. Use `method: vlm` for stoves without a visible flame, such as induction hobs.
 - `rules.fall.confirm_seconds`: raise it if bending down triggers alarms.
 - `rules.pills.motion_threshold` / `cell_change_threshold`: the pill box zone shows a live `motion` value.
-- `process_fps`: lower it if the CPU is busy. Four cameras at 3 fps run fine on a laptop CPU.
+- `process_fps`: lower it if the CPU is busy. We have not yet measured how many cameras one laptop can handle.
+  Each analysed frame runs the pose model, every fall camera adds two extra pose passes once a second, and
+  object cameras add YOLO-World every 2 s. Measured numbers for 1 and 4 cameras will be in `bench/RESULTS.md`.
 
 ## Tests
 
@@ -112,7 +134,52 @@ The tests run every rule on synthetic frames: fall and recovery, lying in bed ig
 left home, door during the day ignored, stove unattended and off, dose logged, double dose, wrong day,
 missed dose, and object last seen.
 
-## Limits and privacy
+## Observed or expected
+
+"Observed" means a team member saw it happen on the real system and wrote down when. Everything else is what
+the code is designed to do but we have not yet checked end to end. Update this table as you test; Shayaan's
+clip results go in `bench/RESULTS.md`.
+
+| Behaviour | Status | Evidence |
+|-----------|--------|----------|
+| Rules pass the unit tests on synthetic frames (`tests/test_rules.py`) | Expected | Run `pytest` and record the result here |
+| Fall alarm after lying down for 4 s (demo config) | Expected | |
+| "Still on the floor" after 30 s, "is up again" after standing | Expected | |
+| Night door alert with `--fake-time 02:55` | Expected | |
+| "May have LEFT THE HOUSE" after 1 min with nobody on camera (demo config) | Expected | |
+| Stove alarm from an orange object, 18 s unattended | Expected | With `ai_confirm: true` the AI may say "off" and hold the alarm back |
+| Pill dose logged, double dose and wrong day alerts | Expected | |
+| Glasses "last seen" with a photo | Expected | The detector has not been measured on real keys, glasses or hearing aids |
+| Telegram photo reaches the phone | Expected | Needs internet |
+| Frames per second, memory, CPU/GPU load | Not measured | `bench/RESULTS.md` |
+| Detection accuracy on real clips | Not measured | `bench/RESULTS.md` |
+| Claude calls and cost per day | Not measured | `bench/RESULTS.md` |
+
+## Where data goes
+
+- **Stays on the computer:** the video streams, the detection models, all alarm rules, the event database
+  (`data/guardian.db`) and the saved snapshots.
+- **Telegram:** every alert photo, and any `/where`, `/find` or `/snap` answer, goes through Telegram's servers to
+  the family's phone. `/snap` sends a live picture from every camera, including the bedroom if there is one.
+- **ntfy:** alert text only, no photos. On the public `ntfy.sh` server anyone who knows the topic name can read it.
+- **Claude API (cloud):** the images listed in [How it works](#how-it-works), when AI checks are on. The dashboard
+  search currently sends the current frame of every camera each time someone searches.
+- The dashboard listens only on localhost unless you change `dashboard.host`. If you do, set a password.
+
+For a fully local setup, set `vlm.enabled: false`. Alerts still need Telegram or ntfy to reach a phone outside the
+house; without internet they only appear on the computer's console and dashboard.
+
+## Consent and bedroom cameras
+
+- Ask the person being monitored, and explain what the cameras see and who receives the pictures, while they can
+  still take part in the decision. If they no longer can, involve their legal representative and their doctor, and
+  review the decision as things change.
+- Tell visitors and carers that cameras are running, for example with a sign at the door.
+- Bedroom and bathroom cameras are the most intrusive. Prefer a camera that sees only the floor next to the bed,
+  leave `objects` off that camera, and do not use `/snap` on it. Consider whether a bed sensor would do the job instead.
+- Keep snapshots only as long as needed and delete the `data/` folder when monitoring stops.
+
+## Limits
 
 - Tiny objects such as keys and hearing aids are hard to detect from a ceiling camera. Point a camera at the
   "drop zones" (key bowl, nightstand), and use `/find` (Claude) when the detector has no record.
@@ -121,7 +188,5 @@ missed dose, and object last seen.
 - The "last seen" detector has not been measured on real photos of keys, glasses or hearing aids.
 - It cannot tell people apart: a caregiver or visitor counts the same as the patient.
 - Camera placement matters most for falls. A high corner view of the whole floor works best.
-- Video is processed on this computer. Only the alert photos leave the house: they go to Telegram and,
-  when an AI check runs, to the Claude API. The dashboard listens only on localhost unless you change `dashboard.host`.
-  If you do, set a password.
+- Night alerts reach the phone only if Telegram or ntfy is allowed to ring through Do Not Disturb.
 - Guardian adds a safety layer. It does not replace medical alarms or human care.
