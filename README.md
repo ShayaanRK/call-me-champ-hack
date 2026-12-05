@@ -6,6 +6,8 @@ Repo for Token Mafia's submission for the hackathon.
 Guardian watches home cameras and helps the family with two everyday problems: forgotten or doubled pills,
 and lost belongings. It alerts them on their phone (Telegram or ntfy).
 
+The pitch, a worked example and a comparison with existing products are in [PITCH.md](PITCH.md).
+
 | # | Problem | What the camera sees | How Guardian detects it | Alert |
 |---|---------|----------------------|-------------------------|-------|
 | 1 | Forgetting pills (missed or double dose) | The pill box being opened and which compartment was emptied | Motion in the pill box zone, then a per-compartment before/after pixel comparison, checked by Claude vision if set up | Dose taken ✅, **missed dose**, **double dose**, **wrong day's compartment**, several compartments emptied, **please check the box** |
@@ -42,6 +44,9 @@ Telegram bot       : /status /where /find /pills /snap /alerts
 python -m venv .venv --system-site-packages
 .\.venv\Scripts\pip install -r requirements.txt
 ```
+
+This installs the CPU version of PyTorch, which is what the README assumes. To use an NVIDIA GPU, first install
+the CUDA build of `torch` and `torchvision` with the command from https://pytorch.org, then run the line above.
 
 `git` must be installed (for the CLIP package). The first run downloads the YOLO-World weights and the CLIP model
 used to detect glasses, keys and so on (a few hundred MB), once.
@@ -105,6 +110,31 @@ Before going on stage, delete the `data_demo` folder so rehearsal doses do not c
 The tests use synthetic frames and fake detections. They check the rules (dose logged, double dose, wrong day,
 missed dose, unverified dose, last seen), alert retries and the camera watchdog. They do not measure detection
 accuracy on real pictures.
+
+## Observed or expected
+
+"Observed" means a team member saw it happen on the real system and wrote down when. Everything else is what
+the code is designed to do but we have not yet checked end to end. Clip results go in `bench/RESULTS.md`.
+
+| Behaviour | Status | Evidence |
+|-----------|--------|----------|
+| Rules pass the unit tests on synthetic frames (`tests/test_rules.py`) | Expected | Run `pytest` and record the result here |
+| Pill dose logged, double dose and wrong day alerts | Expected | |
+| Glasses "last seen" with a photo | Expected | The detector has not been measured on real keys, glasses or hearing aids |
+| Telegram photo reaches the phone | Expected | Needs internet |
+| Frames per second, memory, CPU/GPU load | Not measured | `bench/RESULTS.md` |
+| Detection accuracy on real clips | Not measured | `bench/RESULTS.md` |
+| Claude calls and cost per day | Not measured | `bench/RESULTS.md` |
+
+## Consent and bedroom cameras
+
+- Ask the person being monitored, and explain what the cameras see and who receives the pictures, while they can
+  still take part in the decision. If they no longer can, involve their legal representative and their doctor, and
+  review the decision as things change.
+- Tell visitors and carers that cameras are running, for example with a sign at the door.
+- Bedroom and bathroom cameras are the most intrusive. Leave `objects` off such a camera where you can, and do not
+  use `/snap` on it.
+- Keep snapshots only as long as needed and delete the `data/` folder when monitoring stops.
 
 ## Limits and privacy
 
